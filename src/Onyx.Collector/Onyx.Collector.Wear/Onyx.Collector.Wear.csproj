@@ -16,6 +16,10 @@
         <ApplicationTitle>Onyx</ApplicationTitle>
         <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
         <ApplicationVersion>1</ApplicationVersion>
+        <!-- Many watches (Galaxy Watch 4-6, Pixel Watch) run 32-bit ARM only; .NET builds arm64 and x64 by default. -->
+        <RuntimeIdentifiers>android-arm;android-arm64;android-x64</RuntimeIdentifiers>
+        <!-- Many watches (Galaxy Watch 4-6, Pixel Watch) run 32-bit ARM only; .NET builds arm64 and x64 by default. -->
+        <RuntimeIdentifiers>android-arm;android-arm64;android-x64</RuntimeIdentifiers>
     </PropertyGroup>
 
     <!-- Same switches as the phone app: -p:OnyxServerUrl=https://onyx.example.com sets the server a fresh install
