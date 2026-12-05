@@ -21,7 +21,8 @@
 <MudContainer MaxWidth="MaxWidth.Large" Class="py-4">
     <ReportTabs Custom="true"/>
     <MudText Typo="Typo.body2" Class="text-muted mb-4">
-        Put together your own report: any period, only some devices, apps or categories, and the parts you want.
+        Put together your own report: any period, only some devices, apps or categories, the parts you want and
+        charts of your own.
         Saved reports can be run again any time; like everything else they are built on this device.
     </MudText>
 
@@ -78,7 +79,7 @@
                     <DevicePicker @bind-Selected="m_Edit.Devices" Choices="m_Choices" Class="mb-3"/>
 
                     <MudText Typo="Typo.subtitle2" Class="mb-1">Show</MudText>
-                    <div class="d-flex flex-wrap gap-1 mb-4">
+                    <div class="d-flex flex-wrap gap-1 mb-3">
                         @foreach (var (key, name) in CustomReportSettings.AllSections)
                         {
                             <MudChip T="string" Variant="@(m_Edit.Sections.Contains(key) ? Variant.Filled : Variant.Outlined)"
@@ -86,6 +87,38 @@
                                      OnClick="() => ToggleSection(key)">@name</MudChip>
                         }
                     </div>
+
+                    <div class="d-flex align-center mb-1">
+                        <MudText Typo="Typo.subtitle2">Own charts</MudText>
+                        <MudSpacer/>
+                        <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="() => EditChartAsync(null)">Add chart</MudButton>
+                    </div>
+                    @if (m_Edit.Charts.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="text-muted mb-4">
+                            None yet. For example: screen time by category over weeks, or app opens by hour of the day.
+                        </MudText>
+                    }
+                    else
+                    {
+                        <div class="mb-4">
+                            @foreach (var chart in m_Edit.Charts)
+                            {
+                                <div class="category-row">
+                                    <MudIcon Icon="@ChartIcon(chart.Kind)" Size="Size.Small"/>
+                                    <span class="category-name" style="min-width: 0; overflow: hidden; text-overflow: ellipsis">@chart.Title</span>
+                                    <MudText Typo="Typo.caption" Class="text-muted">@Describe(chart)</MudText>
+                                    <MudSpacer/>
+                                    <MudIconButton Icon="@Icons.Material.Outlined.ArrowUpward" Size="Size.Small" aria-label="Move up"
+                                                   Disabled="@(m_Edit.Charts[0] == chart)" OnClick="() => MoveChart(chart, -1)"/>
+                                    <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" aria-label="Edit"
+                                                   OnClick="() => EditChartAsync(chart)"/>
+                                    <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" aria-label="Remove"
+                                                   OnClick="() => { m_Edit.Charts.Remove(chart); }"/>
+                                </div>
+                            }
+                        </div>
+                    }
 
                     <div class="d-flex flex-wrap gap-2">
                         <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.PlayArrow"
@@ -181,7 +214,7 @@
         m_Edit = new CustomReportSettings
         {
             Id = report.Id, Title = report.Title, Period = report.Period, From = report.From, To = report.To,
-            Devices = [..report.Devices], Sections = [..report.Sections],
+            Devices = [..report.Devices], Sections = [..report.Sections], Charts = report.Charts.Select(c => c.Copy()).ToList(),
             Apps = new AppSelection { Apps = [..report.Apps.Apps], Categories = [..report.Apps.Categories] }
         };
         await ShowAsync();
@@ -197,6 +230,56 @@
     {
         if (!m_Edit.Sections.Remove(key))
             m_Edit.Sections.Add(key);
+    }
+
+    private async Task EditChartAsync(CustomChartSettings? chart)
+    {
+        var dialog = await DialogService.ShowAsync<CustomChartDialog>(chart is null ? "New chart" : "Edit chart",
+            new DialogParameters<CustomChartDialog> { { d => d.Chart, chart } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        if (await dialog.Result is not { Canceled: false, Data: CustomChartSettings edited })
+            return;
+
+        var index = chart is null ? -1 : m_Edit.Charts.IndexOf(chart);
+        if (index >= 0)
+            m_Edit.Charts[index] = edited;
+        else
+            m_Edit.Charts.Add(edited);
+        await ShowAsync();
+    }
+
+    private void MoveChart(CustomChartSettings chart, int by)
+    {
+        var index = m_Edit.Charts.IndexOf(chart);
+        var target = index + by;
+        if (index < 0 || target < 0 || target >= m_Edit.Charts.Count)
+            return;
+        m_Edit.Charts.RemoveAt(index);
+        m_Edit.Charts.Insert(target, chart);
+    }
+
+    private static string ChartIcon(ChartKind kind) => kind switch
+    {
+        ChartKind.Lines => Icons.Material.Outlined.ShowChart,
+        ChartKind.Ranking => Icons.Material.Outlined.Sort,
+        ChartKind.Share => Icons.Material.Outlined.DonutLarge,
+        _ => Icons.Material.Outlined.BarChart
+    };
+
+    /// <summary>"Time by category, per week".</summary>
+    private static string Describe(CustomChartSettings chart)
+    {
+        var what = chart.Measure == ChartMeasure.Opens ? "Opens" : "Time";
+        var by = chart.Split == ChartSplit.None ? "" : $" by {chart.Split.ToString().ToLowerInvariant()}";
+        var over = !chart.OverTime ? "" : chart.Interval switch
+        {
+            ChartInterval.Week => ", per week",
+            ChartInterval.Month => ", per month",
+            ChartInterval.Weekday => ", per weekday",
+            ChartInterval.HourOfDay => ", per hour",
+            _ => ", per day"
+        };
+        return what + by + over;
     }
 
     private async Task ShowAsync()

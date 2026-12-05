@@ -67,7 +67,9 @@ public class AndroidReminders(OnyxApiClient client, ICredentialStore credentials
             var intervals = reader.ReadIntervals(from, now);
 
             var state = Read<ReminderState>(StatePath) ?? new ReminderState();
-            var nudges = ReminderEngine.Evaluate(settings, (await credentials.LoadAsync())?.DeviceId, intervals, now, zone, state);
+            // With the accessibility service on, focus mode blocks apps itself (StayInControlService) instead of nudging.
+            var nudges = ReminderEngine.Evaluate(settings, (await credentials.LoadAsync())?.DeviceId, intervals, now, zone, state,
+                blocksApps: Control.StayInControlService.IsEnabled());
             await File.WriteAllTextAsync(StatePath, JsonSerializer.Serialize(state, s_Json));
             foreach (var nudge in nudges)
                 Show(nudge);

@@ -36,10 +36,29 @@ public static class ReminderEngine
     /// <summary>An interval ending this close to now counts as the app being in front now.</summary>
     public static readonly TimeSpan CurrentTolerance = TimeSpan.FromMinutes(1);
 
+    /// <summary>Until when focus mode blocks an app on this device (<see cref="FocusSettings.Block"/>); null if it
+    /// doesn't block it now.</summary>
+    /// <param name="reportedCategory">The category the device reports for the app (the user's own one wins).</param>
+    public static DateTimeOffset? FocusBlockedUntil(VaultSettings settings, int? deviceId, string identifier,
+        string? reportedCategory, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        var focus = settings.Focus;
+        if (!focus.Block || !focus.AppliesTo(deviceId)
+            || !focus.Distracting.Matches(identifier, settings.CategoryOf(identifier, reportedCategory), emptyMatchesAll: false))
+            return null;
+        return focus.ActiveUntil(now, zone);
+    }
+
+    /// <summary>The message shown when focus mode blocks an app.</summary>
+    public static string BlockedMessage(string appName, DateTimeOffset until, TimeZoneInfo zone) =>
+        $"{appName} is blocked: focus mode is on until {TimeZoneInfo.ConvertTime(until, zone):HH:mm}.";
+
     /// <param name="deviceId">This device's id (rules can be limited to devices); null if not registered.</param>
     /// <param name="recent">This device's activity, at least since the start of the local day, oldest first.</param>
+    /// <param name="blocksApps">This device blocks distracting apps itself when focus mode says so, so it doesn't
+    /// also nudge about them.</param>
     public static List<Nudge> Evaluate(VaultSettings settings, int? deviceId, IReadOnlyList<ActivityInterval> recent,
-        DateTimeOffset now, TimeZoneInfo zone, ReminderState state)
+        DateTimeOffset now, TimeZoneInfo zone, ReminderState state, bool blocksApps = false)
     {
         var nudges = new List<Nudge>();
         string? Category(ForegroundApp app) => settings.CategoryOf(app.Identifier, app.Category);
@@ -85,7 +104,7 @@ public static class ReminderEngine
         }
 
         var focus = settings.Focus;
-        if (focus.AppliesTo(deviceId) && focus.ActiveUntil(now, zone) is { } until
+        if (!(blocksApps && focus.Block) && focus.AppliesTo(deviceId) && focus.ActiveUntil(now, zone) is { } until
             && recent.LastOrDefault() is { } latest && now - latest.End <= CurrentTolerance
             && focus.Distracting.Matches(latest.App.Identifier, Category(latest.App), emptyMatchesAll: false))
         {
@@ -188,5 +207,12 @@ public sealed class ActivityLog
     {
         lock (m_Lock)
             return m_Intervals.ToList();
+    }
+
+    /// <summary>The most recent interval (what is in front now, if it ended just now), without copying the log.</summary>
+    public ActivityInterval? Latest()
+    {
+        lock (m_Lock)
+            return m_Intervals.Count > 0 ? m_Intervals[^1] : null;
     }
 }

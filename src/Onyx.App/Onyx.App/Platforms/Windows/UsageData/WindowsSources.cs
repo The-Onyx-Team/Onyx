@@ -2,17 +2,20 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Onyx.Collector.Core;
+using Onyx.Collector.Core.Reminders;
 
 namespace Onyx.App.UsageData;
 
-/// <summary>Foreground app from the Win32 foreground window; idle time from the last input event.</summary>
-public sealed partial class WindowsSources : IForegroundAppSource, IIdleTimeSource, IAppIconSource
+/// <summary>Foreground app from the Win32 foreground window; idle time from the last input event. Blocks apps
+/// for focus mode by minimising their window.</summary>
+public sealed partial class WindowsSources : IForegroundAppSource, IIdleTimeSource, IAppIconSource, IAppBlocker
 {
+    private const int SwMinimize = 6;
+
     /// <summary>Lock screen and shell surfaces that mean "nobody is using an app".</summary>
     private static readonly HashSet<string> s_NotUsage = new(StringComparer.OrdinalIgnoreCase)
         { "LockApp.exe", "LogonUI.exe", "ShellExperienceHost.exe", "SearchHost.exe", "StartMenuExperienceHost.exe" };
 
-    private readonly int m_OwnProcessId = Environment.ProcessId;
     private readonly ConcurrentDictionary<string, string> m_PathByIdentifier = new();
     private readonly ConcurrentDictionary<int, (ForegroundApp? App, DateTime Started)> m_ByProcess = new();
 
@@ -28,7 +31,22 @@ public sealed partial class WindowsSources : IForegroundAppSource, IIdleTimeSour
         if (ProcessName((int)pid) is "ApplicationFrameHost.exe")
             pid = FindHostedProcess(window, pid);
 
-        return pid == 0 || pid == m_OwnProcessId ? null : Describe((int)pid);
+        // Onyx's own window counts like any other app: looking at your statistics is screen time too.
+        return pid == 0 ? null : Describe((int)pid);
+    }
+
+    /// <summary>Minimises the foreground window if it still belongs to <paramref name="app"/>'s process.</summary>
+    public bool Block(ForegroundApp app)
+    {
+        // Onyx itself is never blocked, so focus mode can always be turned off again.
+        var window = GetForegroundWindow();
+        if (window == 0 || app.ProcessId == 0 || app.ProcessId == Environment.ProcessId)
+            return false;
+
+        GetWindowThreadProcessId(window, out var pid);
+        if (ProcessName((int)pid) is "ApplicationFrameHost.exe")
+            pid = FindHostedProcess(window, pid);
+        return pid == app.ProcessId && ShowWindow(window, SwMinimize);
     }
 
     public TimeSpan? GetIdleTime()
@@ -123,6 +141,11 @@ public sealed partial class WindowsSources : IForegroundAppSource, IIdleTimeSour
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetLastInputInfo(ref LastInputInfo info);
+
+    /// <returns>Whether the window was visible before, which a foreground window is.</returns>
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ShowWindow(nint window, int command);
 
     [DllImport("user32.dll")]
     private static extern bool EnumChildWindows(nint parent, EnumWindowsProc callback, nint parameter);

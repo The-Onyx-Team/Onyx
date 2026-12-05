@@ -131,7 +131,7 @@ public static class WeeklyReportBuilder
         return (report, charts);
     }
 
-    private static double Hours(TimeSpan time) => Math.Round(time.TotalHours, 3);
+    private static double Hours(TimeSpan time) => Math.Round(time.TotalHours, 6);
 
     /// <remarks>In zones that change the clock at midnight the day starts at 01:00.</remarks>
     private static DateTime ToUtc(DateOnly day, TimeZoneInfo zone)
@@ -165,6 +165,9 @@ public sealed class ChartInput
     [JsonPropertyName("heatmap")] public double[][] Heatmap { get; init; } = [];
 
     [JsonPropertyName("devices")] public List<ChartDevice> Devices { get; init; } = [];
+
+    /// <summary>The names of the two periods compared in the rankings; null: this week and the week before.</summary>
+    [JsonIgnore] public (string Current, string Previous)? Compare { get; init; }
 }
 
 public sealed record ChartApp(

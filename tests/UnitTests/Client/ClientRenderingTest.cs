@@ -47,6 +47,36 @@ public class ReportChartsTest
     [InlineData(23, 25, 5)]
     public void Scale_GivesRoundAxes(double value, double max, double step) =>
         ReportCharts.Scale(value).ShouldBe((max, step));
+
+    /// <summary>The busiest day's time (a tile) and its bar's label (the chart) must show the same minutes.</summary>
+    [Theory]
+    [InlineData(179.6, "3 h 0 min", "3 h 00")]
+    [InlineData(59.5, "1 h 0 min", "1 h 00")]
+    [InlineData(125.4, "2 h 5 min", "2 h 05")]
+    [InlineData(0.3, "1 min", "1 min")]
+    public void TimeLabels_RoundLikeTheTiles(double minutes, string tile, string label)
+    {
+        UsageSummary.Format(TimeSpan.FromMinutes(minutes)).ShouldBe(tile);
+        ReportCharts.HoursLabel(TimeSpan.FromMinutes(minutes).TotalHours).ShouldBe(label);
+    }
+
+    [Fact]
+    public void WeeklyReport_BusiestDay_MatchesItsBar()
+    {
+        var monday = new DateOnly(2026, 11, 16);
+        // 2 h 59 min 36 s on Tuesday, over two devices: the tile used to say "2 h 59 min", the bar "3 h 00".
+        List<Onyx.Data.ApiSchema.UsageDto> rows =
+        [
+            new() { AppName = "A", DeviceId = 1, DeviceName = "Phone", Date = new DateTime(2026, 11, 17, 9, 0, 0, DateTimeKind.Utc), TimeSpan = TimeSpan.FromSeconds(5000) },
+            new() { AppName = "B", DeviceId = 2, DeviceName = "Laptop", Date = new DateTime(2026, 11, 17, 10, 0, 0, DateTimeKind.Utc), TimeSpan = TimeSpan.FromSeconds(5776) }
+        ];
+
+        var (report, input) = WeeklyReportBuilder.Build(rows, monday, TimeZoneInfo.Utc, monday.AddDays(6));
+        var tuesday = input.DailyByDevice.Values.Sum(v => v[1]);
+
+        UsageSummary.Format(report.BusiestDayTime).ShouldBe("3 h 0 min");
+        ReportCharts.HoursLabel(tuesday).ShouldBe("3 h 00");
+    }
 }
 
 [TestSubject(typeof(PdfWriter))]
@@ -121,6 +151,26 @@ public class AppCatalogTest
 
         groups.Single(g => g.Name == "VS Code").Members.Count.ShouldBe(2);
         groups.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public void HiddenCategory_HidesItsApps_ButNotTheirOwnSetting()
+    {
+        var settings = Onyx.Collector.Core.Crypto.VaultSettings.CreateDefault();
+        settings.Categories.Single(c => c.Name == "Video").Hidden = true;
+
+        var groups = AppCatalog.Group([
+            Entry("android:com.google.android.youtube", "YouTube", "Video"),
+            Entry("android:com.mail", "Mail", "Productivity"),
+            Entry("android:a.b", "Hidden itself", settings: new() { Hidden = true })
+        ], settings);
+
+        var youTube = groups.Single(g => g.Name == "YouTube");
+        youTube.Hidden.ShouldBeTrue();
+        youTube.CategoryHidden.ShouldBeTrue();
+        youTube.OwnHidden.ShouldBeFalse();
+        groups.Single(g => g.Name == "Mail").Hidden.ShouldBeFalse();
+        groups.Single(g => g.Name == "Hidden itself").OwnHidden.ShouldBeTrue();
     }
 
     [Theory]
@@ -356,5 +406,116 @@ public class CustomReportBuilderTest
         var (start, end) = new Onyx.Collector.Core.Crypto.CustomReportSettings { Period = period }.Range(new DateOnly(2026, 11, 24));
         start.ShouldBe(DateOnly.Parse(from));
         end.ShouldBe(DateOnly.Parse(to));
+    }
+}
+
+[TestSubject(typeof(CustomChartBuilder))]
+public class CustomChartBuilderTest
+{
+    private static readonly DateOnly s_From = new(2026, 11, 16); // a Monday
+    private static readonly DateOnly s_To = new(2026, 11, 29);
+
+    private static (Onyx.Data.ApiSchema.UsageDto Row, DateTime Time, DateOnly Day) Row(string app, string? category, int day,
+        int hour, int minutes, int opens = 0, string? domain = null, int device = 1)
+    {
+        var time = s_From.AddDays(day).ToDateTime(new TimeOnly(hour, 0));
+        return (new Onyx.Data.ApiSchema.UsageDto
+        {
+            AppName = app, Category = category, DeviceId = device, DeviceName = device == 1 ? "Phone" : "Laptop",
+            Date = time, TimeSpan = TimeSpan.FromMinutes(minutes), Opens = opens, Domain = domain
+        }, time, DateOnly.FromDateTime(time));
+    }
+
+    private static readonly List<(Onyx.Data.ApiSchema.UsageDto Row, DateTime Time, DateOnly Day)> s_Rows =
+    [
+        Row("YouTube", "Video", 0, 9, 60, opens: 3),
+        Row("YouTube", "Video", 7, 9, 30, opens: 1),
+        Row("Mail", "Productivity", 0, 10, 30, opens: 5),
+        Row("Chess", "Games", 1, 20, 20, opens: 2),
+        Row("Firefox", "Browsing", 2, 21, 15, opens: 1),
+        Row("Firefox", "Browsing", 2, 21, 45, opens: 4, domain: "youtube.com", device: 2)
+    ];
+
+    private static (ChartDrawing Drawing, string Caption) Build(Onyx.Collector.Core.Crypto.CustomChartSettings chart) =>
+        CustomChartBuilder.Build(chart, s_Rows, [], s_From, s_To, new Dictionary<int, string> { [1] = "Phone", [2] = "Laptop" },
+            new Dictionary<string, string> { ["Video"] = "#123456" })!.Value;
+
+    [Fact]
+    public void Bars_SplitByCategory_KeepTheTopAndSumTheRestAsOther()
+    {
+        var (drawing, caption) = Build(new() { Split = Onyx.Collector.Core.Crypto.ChartSplit.Category, Interval = Onyx.Collector.Core.Crypto.ChartInterval.Week, Top = 2 });
+        var svg = drawing.ToSvg();
+
+        XDocument.Parse(svg);
+        svg.ShouldContain("#123456"); // the user's colour for Video
+        svg.ShouldContain(">Video<");
+        svg.ShouldContain(">Browsing<"); // 60 min: second after Video's 90
+        svg.ShouldContain(">Other<"); // Mail and Chess
+        svg.ShouldContain(">W47<");
+        svg.ShouldContain(">W48<");
+        caption.ShouldContain("the rest as Other");
+    }
+
+    [Fact]
+    public void Opens_AreAppOpens_AndWebsiteOpensAreVisits()
+    {
+        var apps = Build(new() { Kind = Onyx.Collector.Core.Crypto.ChartKind.Share, Measure = Onyx.Collector.Core.Crypto.ChartMeasure.Opens, Split = Onyx.Collector.Core.Crypto.ChartSplit.App });
+        // 4 YouTube + 5 Mail + 2 Chess + 1 Firefox; the 4 visits of youtube.com are not opens of Firefox.
+        apps.Drawing.ToSvg().ShouldContain(">12<");
+
+        var sites = Build(new() { Kind = Onyx.Collector.Core.Crypto.ChartKind.Ranking, Measure = Onyx.Collector.Core.Crypto.ChartMeasure.Opens, Split = Onyx.Collector.Core.Crypto.ChartSplit.Website });
+        var svg = sites.Drawing.ToSvg();
+        svg.ShouldContain(">youtube.com<");
+        svg.ShouldContain(">visits<");
+        svg.ShouldContain(">this period<");
+    }
+
+    [Fact]
+    public void Weekdays_AreAveragesOverThePeriod()
+    {
+        // Two Mondays: 60 and 30 minutes of YouTube, so 45 on an average Monday.
+        var (drawing, caption) = Build(new()
+        {
+            Kind = Onyx.Collector.Core.Crypto.ChartKind.Bars, Split = Onyx.Collector.Core.Crypto.ChartSplit.None,
+            Interval = Onyx.Collector.Core.Crypto.ChartInterval.Weekday
+        });
+        // Monday also has 30 min of Mail on the first week: (60 + 30 + 30) / 2 = 60 min.
+        drawing.ToSvg().ShouldContain(">1 h 00<");
+        caption.ShouldContain("average");
+    }
+
+    [Fact]
+    public void Lines_PerHourOfTheDay_AndNothingToDraw()
+    {
+        var (drawing, _) = Build(new() { Kind = Onyx.Collector.Core.Crypto.ChartKind.Lines, Split = Onyx.Collector.Core.Crypto.ChartSplit.Device, Interval = Onyx.Collector.Core.Crypto.ChartInterval.HourOfDay });
+        var svg = drawing.ToSvg();
+        XDocument.Parse(svg);
+        svg.ShouldContain(">Laptop<");
+        svg.ShouldContain(">22<"); // every second hour is labelled
+
+        CustomChartBuilder.Build(new() { Split = Onyx.Collector.Core.Crypto.ChartSplit.Website, Measure = Onyx.Collector.Core.Crypto.ChartMeasure.Opens },
+            s_Rows.Where(r => r.Row.Domain is null).ToList(), [], s_From, s_To, new Dictionary<int, string>(), new Dictionary<string, string>())
+            .ShouldBeNull();
+    }
+
+    [Fact]
+    public void Report_ShowsItsOwnCharts_AfterTheSections_InThePdfToo()
+    {
+        var report = new Onyx.Collector.Core.Crypto.CustomReportSettings
+        {
+            Title = "Mine", Period = Onyx.Collector.Core.Crypto.ReportPeriod.Custom, From = s_From, To = s_To, Sections = ["apps"],
+            Charts =
+            [
+                new() { Id = "c1", Title = "By month", Interval = Onyx.Collector.Core.Crypto.ChartInterval.Month },
+                new() { Id = "c2", Title = "Sites", Split = Onyx.Collector.Core.Crypto.ChartSplit.Website, Kind = Onyx.Collector.Core.Crypto.ChartKind.Share }
+            ]
+        };
+
+        var layout = CustomReportBuilder.Build(report, s_Rows.Select(r => r.Row).ToList(), s_From, s_To, TimeZoneInfo.Utc, null);
+
+        layout.Blocks.OfType<ChartBlock>().Select(b => b.Key).ShouldBe(["apps", "custom-c1", "custom-c2"]);
+        layout.Blocks.OfType<ChartBlock>().Last().Title.ShouldBe("Sites");
+        layout.Charts["apps"].ToSvg().ShouldContain(">period before<");
+        Encoding.Latin1.GetString(ReportPdf.Render(layout, DateTime.UtcNow)).ShouldContain("(By month)");
     }
 }

@@ -45,7 +45,15 @@ public sealed class AppGroup
     public required IReadOnlyList<AppEntry> Members { get; init; }
 
     public string? Category => Members.Select(m => m.Category).FirstOrDefault(c => c is not null);
-    public bool Hidden => Members.All(m => m.Hidden);
+
+    /// <summary>Its category is hidden (Settings → Categories), so the app is too, whatever its own setting.</summary>
+    public bool CategoryHidden { get; init; }
+
+    /// <summary>The user hid the app itself.</summary>
+    public bool OwnHidden => Members.All(m => m.Hidden);
+
+    /// <summary>Left out of the dashboard and reports: hidden itself or by its category.</summary>
+    public bool Hidden => OwnHidden || CategoryHidden;
     public byte[]? Icon => Members.Select(m => m.CustomIcon).FirstOrDefault(i => i is not null)
                            ?? Members.Select(m => m.ReportedIcon).FirstOrDefault(i => i is not null);
     public bool HasCustomIcon => Members.Any(m => m.CustomIcon is not null);
@@ -140,18 +148,28 @@ public sealed class AppCatalog(OnyxApiClient api, VaultService vault)
         m_ByTag = apps.ToDictionary(a => a.Key, a => new AppEntry(a.Value.Identifier, a.Key, a.Value.Name,
             a.Value.Category, a.Value.Icon, a.Value.CustomIcon, settings.Apps.GetValueOrDefault(a.Value.Identifier)));
 
-        m_Groups = Group(m_ByTag.Values);
+        m_Groups = Group(m_ByTag.Values, settings);
         m_GroupByTag = m_Groups.SelectMany(g => g.Members.Select(m => (m.Tag, g))).ToDictionary(x => x.Tag, x => x.g);
     }
 
     /// <summary>Groups apps by their shown name, ignoring case and surrounding spaces.</summary>
-    public static List<AppGroup> Group(IEnumerable<AppEntry> entries)
+    /// <param name="settings">For the hidden categories; null: none hidden.</param>
+    public static List<AppGroup> Group(IEnumerable<AppEntry> entries, VaultSettings? settings = null)
     {
         var id = 1;
         return entries
             .GroupBy(e => e.Name.Trim(), StringComparer.CurrentCultureIgnoreCase)
             .OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
-            .Select(g => new AppGroup { Id = id++, Name = g.First().Name, Members = g.OrderBy(e => e.Platform).ToList() })
+            .Select(g =>
+            {
+                var members = g.OrderBy(e => e.Platform).ToList();
+                var category = members.Select(m => m.Category).FirstOrDefault(c => c is not null);
+                return new AppGroup
+                {
+                    Id = id++, Name = g.First().Name, Members = members,
+                    CategoryHidden = settings?.IsCategoryHidden(category) == true
+                };
+            })
             .ToList();
     }
 

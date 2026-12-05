@@ -170,8 +170,21 @@ public sealed class UsageSummary
         };
     }
 
-    public static string Format(TimeSpan time) =>
-        time.TotalHours >= 1 ? $"{(int)time.TotalHours} h {time.Minutes} min" : $"{Math.Max(time.Minutes, time > TimeSpan.Zero ? 1 : 0)} min";
+    /// <summary>"2 h 15 min" or "42 min", rounded to the nearest minute like the chart labels
+    /// (<see cref="Reports.ReportCharts.HoursLabel"/>), so a total and its bar always show the same time. Any use at
+    /// all is at least "1 min".</summary>
+    public static string Format(TimeSpan time)
+    {
+        var minutes = WholeMinutes(time);
+        return minutes >= 60 ? $"{minutes / 60} h {minutes % 60} min" : $"{minutes} min";
+    }
+
+    /// <summary>Minutes rounded half away from zero; at least one for any time above zero.</summary>
+    public static long WholeMinutes(TimeSpan time)
+    {
+        var minutes = (long)Math.Round(time.TotalMinutes, MidpointRounding.AwayFromZero);
+        return minutes == 0 && time > TimeSpan.Zero ? 1 : minutes;
+    }
 
     private static TimeSpan Sum(IEnumerable<TimeSpan> times) => times.Aggregate(TimeSpan.Zero, (a, b) => a + b);
 }

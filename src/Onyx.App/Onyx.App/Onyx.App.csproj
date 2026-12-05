@@ -32,6 +32,8 @@
         <OutputPath>../../build/app</OutputPath>
 
         <ApplicationTitle>Onyx</ApplicationTitle>
+        <!-- The file description of Onyx.App.exe: the name Onyx's own usage gets on Windows (otherwise "Onyx.App"). -->
+        <AssemblyTitle>Onyx</AssemblyTitle>
         <ApplicationId>com.onyx-team.onyx.app</ApplicationId>
 
         <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>

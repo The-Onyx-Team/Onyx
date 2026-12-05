@@ -91,9 +91,9 @@ Details: [End-to-End Encryption](https://the-onyx-team.github.io/Onyx/encryption
 **Seeing**
 - Dashboard by day, week (ISO week numbers) or month, per device or all of them
 - Apps grouped by name across platforms: Firefox on the phone and the PC is one app
-- Your own app names, categories with colours, icons (upload or a website's icon), hidden apps
+- Your own app names, categories in any colour, icons (upload or a website's icon), hidden apps and categories
 - Websites per browser tab (domain only), with the Onyx browser extension on Windows and Linux
-- Weekly report and **custom reports** (any period, devices, apps, sections), both as PDF
+- Weekly report and **custom reports** (any period, devices, apps, sections, your own charts), both as PDF
 
 </td>
 <td width="50%" valign="top">
@@ -101,7 +101,7 @@ Details: [End-to-End Encryption](https://the-onyx-team.github.io/Onyx/encryption
 **Changing**
 - **Goals:** limits or targets per day or week, for everything, a device, a category or an app, with streaks
 - **Reminders:** a break after an hour without one, or a daily limit, per app, category and device
-- **Focus mode:** now or on a schedule; every device nudges you when a distracting app comes up
+- **Focus mode:** now or on a schedule; every device nudges you when a distracting app comes up, or Android and Windows block it
 - **Friends and groups** to compare with, at a sharing level you choose
 - A personal data export, and deleting your account deletes everything
 

@@ -59,12 +59,14 @@ public sealed class FocusService(VaultService vault, AppCatalog catalog, IDevice
     public Task StopAsync() => vault.UpdateSettingsAsync(settings => settings.Focus.Until = null);
 
     /// <summary>Saves what is distracting, the devices and the schedules (keeping the current session).</summary>
-    public Task SaveFocusAsync(AppSelection distracting, List<int> deviceIds, List<FocusSchedule> schedules) =>
+    /// <param name="block">Block distracting apps instead of only nudging (<see cref="FocusSettings.Block"/>).</param>
+    public Task SaveFocusAsync(AppSelection distracting, List<int> deviceIds, List<FocusSchedule> schedules, bool block = false) =>
         vault.UpdateSettingsAsync(settings =>
         {
             settings.Focus.Distracting = distracting;
             settings.Focus.Devices = deviceIds;
             settings.Focus.Schedules = schedules;
+            settings.Focus.Block = block;
         });
 
     public DateTimeOffset Now => time.GetUtcNow();

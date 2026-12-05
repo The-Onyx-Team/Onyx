@@ -370,10 +370,17 @@ code {
     height: 100%;
 }
 
+/* Flame, number and "days in a row" share one centre line (baseline alignment left the emoji and the small
+   text hanging below the big number). */
 .streak-big {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 6px;
+    line-height: 1;
+}
+
+.streak-big > * {
+    line-height: 1;
 }
 
 .streak-flame {

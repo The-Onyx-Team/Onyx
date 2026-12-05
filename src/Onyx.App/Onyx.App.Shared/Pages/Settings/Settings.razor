@@ -49,7 +49,17 @@
                         <div class="app-name-cell @(app.Hidden ? "app-hidden" : "")">
                             <AppIcon Src="@app.IconDataUrl" Name="@app.Name"/>
                             <div style="min-width: 0">
-                                <div>@app.Name @if (app.Hidden) { <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">hidden</MudChip> }</div>
+                                <div>
+                                    @app.Name
+                                    @if (app.OwnHidden)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">hidden</MudChip>
+                                    }
+                                    else if (app.CategoryHidden)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">category hidden</MudChip>
+                                    }
+                                </div>
                                 <MudText Typo="Typo.caption" Class="text-muted">
                                     @app.Platforms@(app.Members.Count > 1 ? $" · {app.Members.Count} apps merged" : "")
                                 </MudText>
@@ -82,17 +92,18 @@
         <MudText Typo="Typo.h6">Categories</MudText>
         <MudText Class="mt-1 mb-3" Typo="Typo.body2">
             Your own categories and their colours, used on the dashboard, in reports and for goals. Renaming one
-            renames it everywhere.
+            renames it everywhere. Hiding one leaves all its apps out of the dashboard and reports, like hidden apps;
+            the data is kept.
         </MudText>
         @if (m_Settings is not null)
         {
             <div class="category-list">
                 @foreach (var category in m_Settings.Categories)
                 {
-                    <div class="category-row">
+                    <div class="@(category.Hidden ? "category-row app-hidden" : "category-row")">
                         <MudMenu Dense="true" AnchorOrigin="Origin.BottomLeft" aria-label="Colour">
                             <ActivatorContent>
-                                <button class="category-swatch" style="background: @category.Color" title="Change colour"></button>
+                                <button class="category-swatch" style="background: @SafeColor(category.Color)" title="Change colour"></button>
                             </ActivatorContent>
                             <ChildContent>
                                 <div class="swatch-grid">
@@ -102,10 +113,21 @@
                                                 @onclick="@(() => SetColorAsync(category.Name, color))" title="@color"></button>
                                     }
                                 </div>
+                                <MudMenuItem Icon="@Icons.Material.Outlined.Palette" OnClick="@(() => PickColorAsync(category))">
+                                    Own colour…
+                                </MudMenuItem>
                             </ChildContent>
                         </MudMenu>
                         <span class="category-name">@category.Name</span>
+                        @if (category.Hidden)
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">hidden</MudChip>
+                        }
                         <MudSpacer/>
+                        <MudIconButton Icon="@(category.Hidden ? Icons.Material.Outlined.VisibilityOff : Icons.Material.Outlined.Visibility)"
+                                       Size="Size.Small" aria-label="@(category.Hidden ? "Show" : "Hide")"
+                                       title="@(category.Hidden ? "Show its apps again" : "Hide all its apps")"
+                                       OnClick="@(() => SetCategoryHiddenAsync(category.Name, !category.Hidden))"/>
                         <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" aria-label="Rename"
                                        OnClick="@(() => RenameCategoryAsync(category.Name))"/>
                         <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" aria-label="Delete"
@@ -292,8 +314,10 @@
     }
 
     private string ColorOf(string category) =>
-        m_Settings?.Categories.FirstOrDefault(c => c.Name.Equals(category, StringComparison.OrdinalIgnoreCase))?.Color
-        ?? "#9AA0A8";
+        SafeColor(m_Settings?.Categories.FirstOrDefault(c => c.Name.Equals(category, StringComparison.OrdinalIgnoreCase))?.Color);
+
+    /// <summary>Only well-formed colours go into a style attribute.</summary>
+    private static string SafeColor(string? color) => CategorySettings.NormalizeColor(color) ?? "#9AA0A8";
 
     private async Task EditAppAsync(AppGroup app)
     {
@@ -337,6 +361,26 @@
         foreach (var c in s.Categories.Where(c => c.Name == name))
             c.Color = color;
     });
+
+    private async Task PickColorAsync(CategorySettings category)
+    {
+        var parameters = new DialogParameters<CategoryColorDialog> { { d => d.Value, category.Color } };
+        var dialog = await DialogService.ShowAsync<CategoryColorDialog>($"Colour of {category.Name}", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true });
+        if (await dialog.Result is { Canceled: false, Data: string color })
+            await SetColorAsync(category.Name, color);
+    }
+
+    private async Task SetCategoryHiddenAsync(string name, bool hidden)
+    {
+        await SaveSettingsAsync(s =>
+        {
+            foreach (var c in s.Categories.Where(c => c.Name == name))
+                c.Hidden = hidden;
+        });
+        await LoadAppsAsync();
+        Snackbar.Add(hidden ? $"{name} is hidden on the dashboard and in reports." : $"{name} is shown again.", Severity.Info);
+    }
 
     private async Task RenameCategoryAsync(string name)
     {

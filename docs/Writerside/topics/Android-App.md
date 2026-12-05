@@ -50,6 +50,10 @@ the home screen or a locked screen) and how often the phone is unlocked. Both co
 so nothing extra runs in the background. The dashboard shows them once a device has recorded them; Windows and
 Linux count app opens and website visits, but not unlocks.
 
+Time in Onyx itself counts like any other app (on Windows too); the home screen and the notification shade don't,
+and neither does the Stay in control question in front of another app. Hide Onyx under **Settings → Apps** if you
+don't want to see it.
+
 ## Updating
 
 Build the new version with the same command and install it over the old one; **don't uninstall first**. An

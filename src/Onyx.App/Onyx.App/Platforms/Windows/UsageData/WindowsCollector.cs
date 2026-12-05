@@ -42,7 +42,7 @@ public sealed class WindowsCollector : IStatsService, IDisposable
             logger: loggerFactory.CreateLogger<ForegroundTracker>(),
             websiteSource: new SwitchableWebsiteSource(this), activity: m_Activity);
         m_Reminders = new DesktopReminders(client, credentials, m_Activity, new TrayNotifier(m_Logger), TimeProvider.System,
-            loggerFactory.CreateLogger<DesktopReminders>());
+            loggerFactory.CreateLogger<DesktopReminders>(), blocker: sources);
         m_Sync = new UsageSyncService(client, m_Store, sources, TimeProvider.System, DeviceIdentity.Name,
             DeviceIdentity.Platform, loggerFactory.CreateLogger<UsageSyncService>(), m_Browser);
     }

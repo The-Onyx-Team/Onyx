@@ -18,7 +18,8 @@ namespace Onyx.App.Control;
 
 /// <summary>
 /// The question shown before an app opens (Stay in control mode). A correct answer closes it and the app is
-/// usable for the grace period; "Not now" and Back go to the home screen. Plain Android views, so it appears at
+/// usable for the grace period; "Not now" and Back go to the home screen. With <see cref="BlockedUntilExtra"/> it is
+/// focus mode's block screen instead: no question, only the way back home. Plain Android views, so it appears at
 /// once without starting the Blazor UI.
 /// </summary>
 [Activity(Name = "onyx.control.ControlActivity", Theme = "@android:style/Theme.Material.NoActionBar", ExcludeFromRecents = true, TaskAffinity = "",
@@ -27,6 +28,9 @@ namespace Onyx.App.Control;
 public class ControlActivity : Activity
 {
     public const string PackageExtra = "onyx.package";
+
+    /// <summary>Focus mode blocks the app until this time (Unix milliseconds).</summary>
+    public const string BlockedUntilExtra = "onyx.blocked_until";
 
     private static readonly Color s_Background = Color.ParseColor("#0B0C0E");
     private static readonly Color s_Text = Color.ParseColor("#F6F2E9");
@@ -37,7 +41,10 @@ public class ControlActivity : Activity
     private ControlSettings m_Settings = new();
     private ControlQuestion m_Question = new("", "");
     private string m_Package = "";
+    private TextView m_Title = null!;
     private TextView m_App = null!;
+    private Button m_Open = null!;
+    private Button m_Home = null!;
     private TextView m_QuestionView = null!;
     private TextView m_Feedback = null!;
     private EditText m_Answer = null!;
@@ -64,9 +71,42 @@ public class ControlActivity : Activity
     private void Show(Intent? intent)
     {
         m_Package = intent?.GetStringExtra(PackageExtra) ?? "";
+        var name = AndroidUsageReader.Describe(m_Package).Name;
+        var blockedUntil = intent?.GetLongExtra(BlockedUntilExtra, 0) ?? 0;
+        if (blockedUntil > 0)
+        {
+            ShowBlocked(name, DateTimeOffset.FromUnixTimeMilliseconds(blockedUntil));
+            return;
+        }
+
+        SetQuestionMode(true);
         m_Settings = AndroidReminders.ReadSavedSettings()?.Control ?? new ControlSettings();
-        m_App.Text = $"Before you open {AndroidUsageReader.Describe(m_Package).Name}:";
+        m_Title.Text = "STAY IN CONTROL";
+        m_App.Text = $"Before you open {name}:";
+        m_Home.Text = "Not now";
         NextQuestion();
+    }
+
+    private void ShowBlocked(string name, DateTimeOffset until)
+    {
+        SetQuestionMode(false);
+        m_Title.Text = "FOCUS MODE";
+        m_App.Text = $"{name} is on your list of distractions.";
+        m_QuestionView.Text = $"Blocked until {TimeZoneInfo.ConvertTime(until, TimeZoneInfo.Local):HH:mm}";
+        m_Feedback.Text = "You can change this on the Focus page in Onyx.";
+        m_Home.Text = "Back to the home screen";
+        Window?.SetSoftInputMode(SoftInput.StateAlwaysHidden);
+        if (GetSystemService(InputMethodService) is InputMethodManager imm)
+            imm.HideSoftInputFromWindow(m_Answer.WindowToken, HideSoftInputFlags.None);
+    }
+
+    /// <summary>The answer field and Open button only belong to the question.</summary>
+    private void SetQuestionMode(bool question)
+    {
+        m_Answer.Visibility = question ? ViewStates.Visible : ViewStates.Gone;
+        m_Open.Visibility = question ? ViewStates.Visible : ViewStates.Gone;
+        if (question)
+            m_Feedback.Text = "";
     }
 
     private void NextQuestion()
@@ -122,8 +162,8 @@ public class ControlActivity : Activity
             return view;
         }
 
-        var title = Text(14, s_Accent, TypefaceStyle.Bold);
-        title.Text = "STAY IN CONTROL";
+        m_Title = Text(14, s_Accent, TypefaceStyle.Bold);
+        m_Title.Text = "STAY IN CONTROL";
         m_App = Text(16, s_Muted);
         m_QuestionView = Text(28, s_Text, TypefaceStyle.Bold);
         m_Feedback = Text(14, s_Accent);
@@ -145,17 +185,17 @@ public class ControlActivity : Activity
             BottomMargin = Dp(20)
         });
 
-        var open = new Button(this) { Text = "Open" };
-        open.SetTextColor(s_Background);
-        open.SetBackgroundColor(s_Accent);
-        open.Click += (_, _) => Submit();
-        root.AddView(open, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(52)) { BottomMargin = Dp(12) });
+        m_Open = new Button(this) { Text = "Open" };
+        m_Open.SetTextColor(s_Background);
+        m_Open.SetBackgroundColor(s_Accent);
+        m_Open.Click += (_, _) => Submit();
+        root.AddView(m_Open, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(52)) { BottomMargin = Dp(12) });
 
-        var home = new Button(this) { Text = "Not now" };
-        home.SetTextColor(s_Text);
-        home.SetBackgroundColor(Color.Transparent);
-        home.Click += (_, _) => GoHome();
-        root.AddView(home, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(52)));
+        m_Home = new Button(this) { Text = "Not now" };
+        m_Home.SetTextColor(s_Text);
+        m_Home.SetBackgroundColor(Color.Transparent);
+        m_Home.Click += (_, _) => GoHome();
+        root.AddView(m_Home, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(52)));
 
         return root;
     }

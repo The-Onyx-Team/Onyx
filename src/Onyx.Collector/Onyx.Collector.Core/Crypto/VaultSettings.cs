@@ -53,6 +53,10 @@ public sealed class VaultSettings
             ? app.Category.Trim()
             : MapReportedCategory(reportedCategory);
 
+    /// <summary>Whether the user hid this category (<see cref="CategorySettings.Hidden"/>).</summary>
+    public bool IsCategoryHidden(string? category) =>
+        category is not null && Categories.Any(c => c.Hidden && c.Name.Equals(category.Trim(), StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Platform categories (Android's, the freedesktop ones) mapped to the default categories.</summary>
     public static string? MapReportedCategory(string? reported) => reported switch
     {
@@ -115,6 +119,20 @@ public sealed class CategorySettings
     /// <summary>CSS colour, <c>#RRGGBB</c>.</summary>
     [JsonPropertyName("color")]
     public string Color { get; set; } = "#9F9B8A";
+
+    /// <summary>All apps in it are left out of the dashboard and reports, like hidden apps (the data is kept).</summary>
+    [JsonPropertyName("hidden"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Hidden { get; set; }
+
+    /// <summary>A colour as <c>#RRGGBB</c> (upper case) from <c>#RGB</c> or <c>#RRGGBB</c>, with or without the
+    /// <c>#</c>; null if it is none of these.</summary>
+    public static string? NormalizeColor(string? color)
+    {
+        var hex = color?.Trim().TrimStart('#') ?? "";
+        if (hex.Length == 3)
+            hex = string.Concat(hex.Select(c => $"{c}{c}"));
+        return hex.Length == 6 && hex.All(Uri.IsHexDigit) ? "#" + hex.ToUpperInvariant() : null;
+    }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<GoalScope>))]
@@ -251,8 +269,9 @@ public sealed class ReminderSettings
 }
 
 /// <summary>
-/// Focus mode: while it is on, the devices nudge the user whenever a distracting app comes to the front. It is on
-/// until <see cref="Until"/> (started by hand on any device) or during one of the <see cref="Schedules"/>.
+/// Focus mode: while it is on, the devices nudge the user whenever a distracting app comes to the front, or block it
+/// (<see cref="Block"/>). It is on until <see cref="Until"/> (started by hand on any device) or during one of the
+/// <see cref="Schedules"/>.
 /// </summary>
 public sealed class FocusSettings
 {
@@ -273,6 +292,12 @@ public sealed class FocusSettings
     /// <summary>Devices that nudge; empty: all.</summary>
     [JsonPropertyName("devices")]
     public List<int> Devices { get; set; } = [];
+
+    /// <summary>Block distracting apps instead of only nudging: Android covers them with a screen that leads back
+    /// home (through the Stay in control accessibility service), Windows minimises their window. Devices that can't
+    /// block (Linux) keep nudging.</summary>
+    [JsonPropertyName("block"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Block { get; set; }
 
     /// <summary>Whether focus mode is on at <paramref name="now"/>, with schedules in <paramref name="zone"/>.</summary>
     /// <returns>Until when it stays on, or null if it is off.</returns>
@@ -381,6 +406,10 @@ public sealed class CustomReportSettings
     [JsonPropertyName("sections")]
     public List<string> Sections { get; set; } = ["daily", "apps", "categories", "heatmap"];
 
+    /// <summary>The user's own charts, shown after the sections.</summary>
+    [JsonPropertyName("charts")]
+    public List<CustomChartSettings> Charts { get; set; } = [];
+
     /// <summary>The first and last day (both included) for <paramref name="today"/>.</summary>
     public (DateOnly From, DateOnly To) Range(DateOnly today)
     {
@@ -398,6 +427,97 @@ public sealed class CustomReportSettings
                 : (today.AddDays(-6), today)
         };
     }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ChartKind>))]
+public enum ChartKind
+{
+    /// <summary>Stacked columns over time.</summary>
+    Bars,
+
+    /// <summary>A line per series over time.</summary>
+    Lines,
+
+    /// <summary>The largest items as bars, compared with the period before.</summary>
+    Ranking,
+
+    /// <summary>A ring: each item's share of the whole.</summary>
+    Share
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ChartMeasure>))]
+public enum ChartMeasure
+{
+    /// <summary>Screen time.</summary>
+    Time,
+
+    /// <summary>How often apps were opened (websites: visited).</summary>
+    Opens
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ChartSplit>))]
+public enum ChartSplit
+{
+    /// <summary>One total.</summary>
+    None,
+    App,
+    Category,
+    Device,
+    Website
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ChartInterval>))]
+public enum ChartInterval
+{
+    Day,
+    Week,
+    Month,
+
+    /// <summary>Average per weekday (Monday to Sunday).</summary>
+    Weekday,
+
+    /// <summary>Average per hour of the day.</summary>
+    HourOfDay
+}
+
+/// <summary>A chart the user put together for a custom report: what it measures, how it is split and over which
+/// intervals. It shows the report's period, devices, apps and categories.</summary>
+public sealed class CustomChartSettings
+{
+    /// <summary>Most items a chart shows on its own; the rest are summed up as "Other".</summary>
+    public const int MaxTop = 12;
+
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = "My chart";
+
+    [JsonPropertyName("kind")]
+    public ChartKind Kind { get; set; } = ChartKind.Bars;
+
+    [JsonPropertyName("measure")]
+    public ChartMeasure Measure { get; set; } = ChartMeasure.Time;
+
+    [JsonPropertyName("split")]
+    public ChartSplit Split { get; set; } = ChartSplit.Category;
+
+    /// <summary>For <see cref="ChartKind.Bars"/> and <see cref="ChartKind.Lines"/>.</summary>
+    [JsonPropertyName("interval")]
+    public ChartInterval Interval { get; set; } = ChartInterval.Day;
+
+    /// <summary>Items shown on their own (1 to <see cref="MaxTop"/>).</summary>
+    [JsonPropertyName("top")]
+    public int Top { get; set; } = 5;
+
+    /// <summary>Whether the chart draws values over time (otherwise one value per item).</summary>
+    [JsonIgnore]
+    public bool OverTime => Kind is ChartKind.Bars or ChartKind.Lines;
+
+    public CustomChartSettings Copy() => new()
+    {
+        Id = Id, Title = Title, Kind = Kind, Measure = Measure, Split = Split, Interval = Interval, Top = Top
+    };
 }
 
 /// <summary>An integration: its key and what it may read.</summary>

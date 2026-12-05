@@ -17,7 +17,7 @@
     <MudText Typo="Typo.h5">Focus and reminders</MudText>
     <MudText Typo="Typo.body2" Class="text-muted mb-4">
         Your phone and computers remind you to take breaks and nudge you when a distracting app comes up during focus
-        time. They decide this on their own from what they record; the settings are end-to-end encrypted like
+        time, or block it if you like. They decide this on their own from what they record; the settings are end-to-end encrypted like
         everything else.
         @(Platform.ReminderDelivery ?? "Notifications appear on devices with the Onyx app or the Linux agent, not in the browser.")
     </MudText>
@@ -57,7 +57,28 @@
                     <MudText Typo="Typo.subtitle2" Class="mb-1">Distracting</MudText>
                     <AppSelectionPicker Selection="m_Distracting" Choices="m_Choices" SelectionChanged="MarkChanged"
                                         EmptyMeans="None picked: no nudges, focus only shows here" Class="mb-2"/>
-                    <DevicePicker Selected="m_Devices" SelectedChanged="DevicesChanged" Choices="m_Choices" Class="mb-4"/>
+                    <DevicePicker Selected="m_Devices" SelectedChanged="DevicesChanged" Choices="m_Choices" Class="mb-2"/>
+
+                    <MudSwitch T="bool" Value="m_Block" ValueChanged="BlockChanged" Color="Color.Primary"
+                               Label="Block distracting apps" Class="mb-1"/>
+                    <MudText Typo="Typo.caption" Class="text-muted d-block mb-2">
+                        Instead of a nudge: Android covers them with a screen that leads back home, Windows minimises
+                        their window. The Linux agent can't block and keeps nudging. Onyx itself, the home screen,
+                        settings and the phone app are never blocked.
+                    </MudText>
+                    @if (m_Block && Platform.StayInControlAllowed == false)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
+                            On this phone, blocking needs Onyx's accessibility service (the one Stay in control uses).
+                            Turn on "Onyx: Stay in control" in Android's accessibility settings.
+                            <div class="mt-2">
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="Platform.OpenStayInControlSettings">
+                                    Open accessibility settings
+                                </MudButton>
+                            </div>
+                        </MudAlert>
+                    }
+                    <div class="mb-3"></div>
 
                     <div class="d-flex align-center mb-1">
                         <MudText Typo="Typo.subtitle2">Every week</MudText>
@@ -150,6 +171,7 @@
     private AppSelection m_Distracting = new();
     private List<int> m_Devices = [];
     private List<FocusSchedule> m_Schedules = [];
+    private bool m_Block;
     private bool m_Changed;
     private bool m_Busy;
 
@@ -173,6 +195,7 @@
             {
                 m_Distracting = new AppSelection { Apps = [..focus.Distracting.Apps], Categories = [..focus.Distracting.Categories] };
                 m_Devices = [..focus.Devices];
+                m_Block = focus.Block;
                 m_Schedules = focus.Schedules.Select(s => new FocusSchedule { Days = [..s.Days], Start = s.Start, End = s.End }).ToList();
             }
         }
@@ -189,6 +212,12 @@
     private static string ReminderLabel(int minutes) => minutes < 60 ? $"{minutes} min" : $"{minutes / 60} h";
 
     private void MarkChanged() => m_Changed = true;
+
+    private void BlockChanged(bool block)
+    {
+        m_Block = block;
+        m_Changed = true;
+    }
 
     private void DevicesChanged(List<int> devices)
     {
@@ -240,7 +269,7 @@
     private Task SaveFocusAsync() => RunAsync(async () =>
     {
         await Platform.RequestNotificationsAsync();
-        await Focus.SaveFocusAsync(m_Distracting, m_Devices, m_Schedules.Where(s => s.Days.Count > 0).ToList());
+        await Focus.SaveFocusAsync(m_Distracting, m_Devices, m_Schedules.Where(s => s.Days.Count > 0).ToList(), m_Block);
         m_Changed = false;
     }, "Focus settings saved.");
 

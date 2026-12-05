@@ -28,6 +28,11 @@ public class AndroidUsageReader : IAppIconSource
 
     private const string SystemUi = "com.android.systemui";
 
+    /// <summary>The Stay in control question and focus block screen (<c>ControlActivity</c>'s fixed Java name). It
+    /// stands in front of the app being opened, so it is neither time in Onyx nor a reason to count that app as
+    /// opened again once it is answered.</summary>
+    private const string ControlScreen = "onyx.control.ControlActivity";
+
     /// <summary>Events are read from this long before the first bucket, so apps opened earlier are seen.</summary>
     private static readonly TimeSpan s_LookBehind = TimeSpan.FromHours(6);
 
@@ -102,6 +107,8 @@ public class AndroidUsageReader : IAppIconSource
             events.GetNextEvent(evt);
             var package = evt.PackageName;
             var at = DateTimeOffset.FromUnixTimeMilliseconds(evt.TimeStamp);
+            if (evt.ClassName == ControlScreen && package == Context.PackageName)
+                continue;
 
             switch ((int)evt.EventType)
             {
@@ -115,8 +122,7 @@ public class AndroidUsageReader : IAppIconSource
                             opens.Add((AppOf(package), at));
                     }
                     activities.Add(evt.ClassName ?? "");
-                    // Home screen (or Onyx) and back into the same app is an open; the notification shade over
-                    // it is not.
+                    // Home screen and back into the same app is an open; the notification shade over it is not.
                     if (package != SystemUi)
                         lastInFront = ignored.Contains(package) ? null : package;
                     break;
@@ -187,10 +193,11 @@ public class AndroidUsageReader : IAppIconSource
         }
     }
 
-    /// <summary>This app, the launcher (home screen) and the system UI are not "usage".</summary>
+    /// <summary>The launcher (home screen) and the system UI are not "usage". Onyx itself is: time spent looking at
+    /// your statistics is screen time too (only its question screen is left out, see <see cref="ControlScreen"/>).</summary>
     private static HashSet<string> IgnoredPackages()
     {
-        var ignored = new HashSet<string> { Context.PackageName!, SystemUi };
+        var ignored = new HashSet<string> { SystemUi };
 
         var home = new Intent(Intent.ActionMain).AddCategory(Intent.CategoryHome);
         foreach (var info in Context.PackageManager!.QueryIntentActivities(home, PackageInfoFlags.MatchDefaultOnly))

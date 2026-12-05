@@ -47,7 +47,7 @@ public static class CustomReportBuilder
 
         TimeSpan Sum(IEnumerable<(UsageDto Row, DateTime Time, DateOnly Day)> items) =>
             items.Aggregate(TimeSpan.Zero, (t, x) => t + x.Row.TimeSpan);
-        static double Hours(TimeSpan time) => Math.Round(time.TotalHours, 3);
+        static double Hours(TimeSpan time) => Math.Round(time.TotalHours, 6);
 
         List<ReportItemDto> Ranked(Func<UsageDto, string?> key, int take, IEnumerable<(UsageDto Row, DateTime Time, DateOnly Day)>? current = null)
         {
@@ -112,6 +112,7 @@ public static class CustomReportBuilder
                     : []
             },
             Heatmap = heatmap,
+            Compare = ("this period", "period before"),
             Devices = devices.Select(d => new ChartDevice($"device-{d.Id}",
                 days.Select(day => Hours(Sum(period.Where(x => x.Row.DeviceId == d.Id && x.Day == day)))).ToArray(),
                 d.Apps.Select(a => new ChartApp(a.Name, Hours(a.Time), 0)).ToList())).ToList()
@@ -121,7 +122,8 @@ public static class CustomReportBuilder
         // The heatmap's rows are weekdays here, not dates.
         charts["heatmap"] = ReportCharts.HeatmapChart(weekdays.Select(w => w.ToString()).ToArray(), heatmap);
         if (websites.Count > 0)
-            charts["websites"] = ReportCharts.Ranking(websites.Select(w => new ChartApp(w.Name, Hours(w.Time), Hours(w.PreviousTime))).ToList());
+            charts["websites"] = ReportCharts.Ranking(websites.Select(w => new ChartApp(w.Name, Hours(w.Time), Hours(w.PreviousTime))).ToList(),
+                legend: ("this period", "period before"));
         if (dayCount < TrendMinDays)
             charts.Remove("trend");
 
@@ -183,6 +185,24 @@ public static class CustomReportBuilder
                         blocks.AddRange(devices.Select(d => new DeviceBlock($"{d.Name}: {UsageSummary.Format(d.Time)}",
                             $"({ReportText.Change(d.Time, d.PreviousTime)} vs. {compared})", $"device-{d.Id}")));
                         break;
+                }
+            }
+
+            // The user's own charts, after the sections.
+            foreach (var chart in report.Charts)
+            {
+                var chartTitle = string.IsNullOrWhiteSpace(chart.Title) ? "Chart" : chart.Title.Trim();
+                if (CustomChartBuilder.Build(chart, period, previous, from, to, deviceLabels,
+                        categoryColors ?? new Dictionary<string, string>()) is { } custom)
+                {
+                    var key = $"custom-{chart.Id}";
+                    charts[key] = custom.Drawing;
+                    blocks.Add(new ChartBlock(key, chartTitle, custom.Caption));
+                }
+                else
+                {
+                    blocks.Add(new HeadingBlock(chartTitle));
+                    blocks.Add(new TextBlock("Nothing to show for this chart in this period."));
                 }
             }
         }

@@ -129,6 +129,55 @@ public class ReminderEngineTest
         ReminderEngine.Evaluate(settings, 2, [At(s_YouTube, 2, 0)], s_Now, s_Zone, new ReminderState()).Count.ShouldBe(1);
     }
 
+    [Fact]
+    public void Focus_Block_DecidesPerApp_WithTheUsersOwnCategory()
+    {
+        var settings = new VaultSettings
+        {
+            Focus = new FocusSettings { Until = s_Now.AddMinutes(30), Block = true, Distracting = new AppSelection { Categories = ["Video"] } }
+        };
+
+        ReminderEngine.FocusBlockedUntil(settings, 1, s_YouTube.Identifier, s_YouTube.Category, s_Now, s_Zone)
+            .ShouldBe(s_Now.AddMinutes(30));
+        ReminderEngine.FocusBlockedUntil(settings, 1, s_Code.Identifier, s_Code.Category, s_Now, s_Zone).ShouldBeNull();
+        ReminderEngine.FocusBlockedUntil(settings, 1, s_YouTube.Identifier, s_YouTube.Category, s_Now.AddMinutes(31), s_Zone)
+            .ShouldBeNull();
+
+        settings.Apps[s_YouTube.Identifier] = new AppSettings { Category = "Productivity" };
+        ReminderEngine.FocusBlockedUntil(settings, 1, s_YouTube.Identifier, s_YouTube.Category, s_Now, s_Zone).ShouldBeNull();
+
+        settings.Apps.Clear();
+        settings.Focus.Devices = [2];
+        ReminderEngine.FocusBlockedUntil(settings, 1, s_YouTube.Identifier, s_YouTube.Category, s_Now, s_Zone).ShouldBeNull();
+
+        settings.Focus.Devices = [];
+        settings.Focus.Block = false;
+        ReminderEngine.FocusBlockedUntil(settings, 1, s_YouTube.Identifier, s_YouTube.Category, s_Now, s_Zone).ShouldBeNull();
+    }
+
+    [Fact]
+    public void Focus_Block_ReplacesTheNudge_OnlyWhereTheDeviceBlocks()
+    {
+        var settings = new VaultSettings
+        {
+            Focus = new FocusSettings { Until = s_Now.AddMinutes(30), Block = true, Distracting = new AppSelection { Categories = ["Video"] } }
+        };
+        List<ActivityInterval> youTube = [At(s_YouTube, 2, 0)];
+
+        ReminderEngine.Evaluate(settings, 1, youTube, s_Now, s_Zone, new ReminderState(), blocksApps: true).ShouldBeEmpty();
+        // A device that can't block (Linux) still nudges.
+        ReminderEngine.Evaluate(settings, 1, youTube, s_Now, s_Zone, new ReminderState(), blocksApps: false).Count.ShouldBe(1);
+        // Blocking off: a blocking device nudges as before.
+        settings.Focus.Block = false;
+        ReminderEngine.Evaluate(settings, 1, youTube, s_Now, s_Zone, new ReminderState(), blocksApps: true).Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void BlockedMessage_SaysUntilWhen()
+    {
+        ReminderEngine.BlockedMessage("YouTube", s_Now.AddMinutes(45), s_Zone).ShouldBe("YouTube is blocked: focus mode is on until 15:45.");
+    }
+
     [Theory]
     [InlineData("2026-11-24T10:00:00", "2026-11-24T12:00:00")] // Tuesday in 9-12
     [InlineData("2026-11-24T12:00:00", null)]
@@ -160,5 +209,7 @@ public class ReminderEngineTest
         var intervals = log.Snapshot();
         intervals.Count.ShouldBe(2);
         intervals[0].Duration.ShouldBe(TimeSpan.FromSeconds(4));
+        log.Latest()!.App.ShouldBe(s_YouTube);
+        new ActivityLog().Latest().ShouldBeNull();
     }
 }

@@ -49,6 +49,12 @@
             }
         </MudSelect>
         <MudSwitch T="bool" @bind-Value="m_Hidden" Color="Color.Primary" Label="Hide on the dashboard and in reports"/>
+        @if (Group.CategoryHidden)
+        {
+            <MudText Typo="Typo.caption" Class="text-muted d-block">
+                Hidden anyway while its category, @Group.Category, is hidden (Settings → Categories).
+            </MudText>
+        }
 
         <MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">Icon</MudText>
         <div class="d-flex flex-wrap align-center gap-2">
@@ -129,7 +135,7 @@
             m_Selected.Add(member.Identifier);
         m_Name = Group.Name;
         m_Category = Group.Category;
-        m_Hidden = Group.Hidden;
+        m_Hidden = Group.OwnHidden;
     }
 
     private void Toggle(string identifier, bool selected)

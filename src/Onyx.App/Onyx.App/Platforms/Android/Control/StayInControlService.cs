@@ -9,14 +9,16 @@ using Onyx.App.UsageData;
 using Onyx.Collector.Core;
 using Onyx.Collector.Core.Control;
 using Onyx.Collector.Core.Crypto;
+using Onyx.Collector.Core.Reminders;
 using Application = Android.App.Application;
 
 namespace Onyx.App.Control;
 
 /// <summary>
-/// Stay in control mode: notices which app comes to the front (an accessibility service, the only way Android
-/// tells an app this immediately) and shows <see cref="ControlActivity"/> over it when a question is due. It only
-/// receives window changes, never their content. The user turns it on in Android's accessibility settings.
+/// Stay in control mode and focus mode's blocking: notices which app comes to the front (an accessibility service,
+/// the only way Android tells an app this immediately) and shows <see cref="ControlActivity"/> over it when a
+/// question is due or focus mode blocks it. It only receives window changes, never their content. The user turns it
+/// on in Android's accessibility settings.
 /// </summary>
 // A fixed Java name: Android remembers an enabled accessibility service by it.
 [Service(Name = "onyx.control.StayInControlService", Label = "@string/stay_in_control_label", Permission = "android.permission.BIND_ACCESSIBILITY_SERVICE", Exported = true)]
@@ -68,8 +70,7 @@ public class StayInControlService : AccessibilityService
             || m_Exempt.Contains(package))
             return;
 
-        var control = CurrentSettings()?.Control;
-        if (control is not { Enabled: true })
+        if (CurrentSettings() is not { } settings || (!settings.Control.Enabled && !settings.Focus.Block))
             return;
 
         // Only apps the user opens: system dialogs, keyboards and overlays come from packages without a launcher entry.
@@ -78,12 +79,26 @@ public class StayInControlService : AccessibilityService
             return;
 
         var identifier = "android:" + package;
-        if (!Gate.ShouldAsk(control, m_DeviceId, identifier, m_Settings!.CategoryOf(identifier, reported)))
+        // Focus mode first: a blocked app doesn't open, whatever the answer.
+        if (ReminderEngine.FocusBlockedUntil(settings, m_DeviceId, identifier, reported, DateTimeOffset.UtcNow,
+                TimeZoneInfo.Local) is { } until)
+        {
+            Cover(package, until);
             return;
+        }
 
+        if (Gate.ShouldAsk(settings.Control, m_DeviceId, identifier, settings.CategoryOf(identifier, reported)))
+            Cover(package, null);
+    }
+
+    /// <summary>Shows the question, or with <paramref name="blockedUntil"/> the focus block screen, over the app.</summary>
+    private void Cover(string package, DateTimeOffset? blockedUntil)
+    {
         var intent = new Intent(this, typeof(ControlActivity));
         intent.AddFlags(ActivityFlags.NewTask | ActivityFlags.NoAnimation);
         intent.PutExtra(ControlActivity.PackageExtra, package);
+        if (blockedUntil is { } until)
+            intent.PutExtra(ControlActivity.BlockedUntilExtra, until.ToUnixTimeMilliseconds());
         StartActivity(intent);
     }
 
@@ -147,7 +162,8 @@ public class StayInControlService : AccessibilityService
         return info;
     }
 
-    /// <summary>Onyx, the home screen, the system UI, settings, keyboards and the phone (emergency calls) never ask.</summary>
+    /// <summary>Onyx, the home screen, the system UI, settings, keyboards and the phone (emergency calls) never ask
+    /// and are never blocked.</summary>
     private HashSet<string> AlwaysExempt()
     {
         var exempt = new HashSet<string> { PackageName!, "com.android.systemui", "com.android.settings" };

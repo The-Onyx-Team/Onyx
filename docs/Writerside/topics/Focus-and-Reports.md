@@ -10,7 +10,17 @@ and Games; pick your own apps and categories on the **Focus** page). Start it on
 4 hours, or set regular times ("weekdays 9:00 to 12:00"); all your devices pick it up. You can limit it to some
 devices.
 
-Onyx doesn't block apps; it reminds you, about once every 10 minutes per app.
+By default Onyx doesn't block apps; it reminds you, about once every 10 minutes per app. Turn on **Block
+distracting apps** to have them blocked instead while focus mode is on:
+
+| Device | What blocking does |
+|---|---|
+| Android | A screen covers the app as soon as it opens, with the time focus mode ends and a button back to the home screen. It needs Onyx's accessibility service, the same one Stay in control uses (see below). |
+| Windows | Onyx minimises the app's window within about two seconds and says so in a notification. |
+| Linux (`onyx-agent`) | Can't block; it keeps nudging. |
+
+Onyx itself, the home screen, settings and the phone app are never blocked. An app that is already open when a
+scheduled focus time begins is blocked the next time it comes to the front.
 
 ## Reminders
 
@@ -65,6 +75,19 @@ The **Reports** page has two tabs:
   year, or any dates up to a year), only some devices, apps or categories, and the parts you want (every day, top
   apps, top websites, categories, weekly trend, time of day, each device). Compared with the period of the same
   length just before. Save a report to run it again any time, and download it as a PDF.
+
+### Own charts
+
+Under **Own charts** in a report, add charts of your own. They show the report's period, devices, apps and
+categories, after the parts you picked:
+
+| Setting | Choices |
+|---|---|
+| Chart | **Bars** (stacked) or **Lines** over time, a **Ranking** compared with the period before, or a **Share** of the whole. |
+| Shows | Screen time, or opens (for websites: visits). |
+| Split by | Nothing (one total), app, category, device or website. Categories use your colours. |
+| Over | Days, weeks (ISO week numbers), months, or an average weekday or hour of the day. |
+| Show the top | How many apps, categories, … are shown on their own; the rest are summed up as **Other**. |
 
 ## See also
 
