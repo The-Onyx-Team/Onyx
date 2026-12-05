@@ -1,0 +1,106 @@
+@using Onyx.Collector.Core.Crypto
+@* Puts together one chart of a custom report. Returns the edited copy of Chart. *@
+
+<MudDialog>
+    <DialogContent>
+        <MudTextField T="string" Label="Title" @bind-Value="m_Chart.Title" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      MaxLength="100" Class="mb-3"/>
+
+        <MudText Typo="Typo.subtitle2" Class="mb-1">Chart</MudText>
+        <MudChipSet T="ChartKind" SelectedValue="m_Chart.Kind" SelectedValueChanged="KindChanged" SelectionMode="SelectionMode.SingleSelection"
+                    CheckMark="false" Variant="Variant.Outlined" SelectedColor="Color.Primary" Class="mb-3">
+            @foreach (var (kind, name, icon) in s_Kinds)
+            {
+                <MudChip T="ChartKind" Value="kind" Icon="@icon">@name</MudChip>
+            }
+        </MudChipSet>
+
+        <div class="d-flex flex-wrap gap-2 mb-2">
+            <MudSelect T="ChartMeasure" Label="Shows" @bind-Value="m_Chart.Measure" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       Style="min-width: 160px; flex: 1">
+                <MudSelectItem T="ChartMeasure" Value="ChartMeasure.Time">Screen time</MudSelectItem>
+                <MudSelectItem T="ChartMeasure" Value="ChartMeasure.Opens">Opens / visits</MudSelectItem>
+            </MudSelect>
+            <MudSelect T="ChartSplit" Label="Split by" @bind-Value="m_Chart.Split" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       Style="min-width: 160px; flex: 1">
+                @if (m_Chart.OverTime)
+                {
+                    <MudSelectItem T="ChartSplit" Value="ChartSplit.None">Nothing (one total)</MudSelectItem>
+                }
+                <MudSelectItem T="ChartSplit" Value="ChartSplit.App">App</MudSelectItem>
+                <MudSelectItem T="ChartSplit" Value="ChartSplit.Category">Category</MudSelectItem>
+                <MudSelectItem T="ChartSplit" Value="ChartSplit.Device">Device</MudSelectItem>
+                <MudSelectItem T="ChartSplit" Value="ChartSplit.Website">Website</MudSelectItem>
+            </MudSelect>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mb-2">
+            @if (m_Chart.OverTime)
+            {
+                <MudSelect T="ChartInterval" Label="Over" @bind-Value="m_Chart.Interval" Variant="Variant.Outlined" Margin="Margin.Dense"
+                           Style="min-width: 160px; flex: 1">
+                    <MudSelectItem T="ChartInterval" Value="ChartInterval.Day">Days</MudSelectItem>
+                    <MudSelectItem T="ChartInterval" Value="ChartInterval.Week">Weeks</MudSelectItem>
+                    <MudSelectItem T="ChartInterval" Value="ChartInterval.Month">Months</MudSelectItem>
+                    <MudSelectItem T="ChartInterval" Value="ChartInterval.Weekday">Weekdays (average)</MudSelectItem>
+                    <MudSelectItem T="ChartInterval" Value="ChartInterval.HourOfDay">Hours of the day (average)</MudSelectItem>
+                </MudSelect>
+            }
+            @if (m_Chart.Split != ChartSplit.None || !m_Chart.OverTime)
+            {
+                <MudNumericField T="int" Label="Show the top" @bind-Value="m_Chart.Top" Min="1" Max="CustomChartSettings.MaxTop"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 120px; flex: 1"
+                                 HelperText="@(m_Chart.Kind == ChartKind.Ranking ? null : "The rest as Other")"/>
+            }
+        </div>
+        @if (m_Chart.Split == ChartSplit.Website)
+        {
+            <MudText Typo="Typo.caption" Class="text-muted d-block">
+                Websites only come from computers with website recording on.
+            </MudText>
+        }
+        else if (m_Chart.Measure == ChartMeasure.Opens)
+        {
+            <MudText Typo="Typo.caption" Class="text-muted d-block">
+                Opens are counted by Android, Windows and Linux devices that run a recent Onyx version.
+            </MudText>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@string.IsNullOrWhiteSpace(m_Chart.Title)"
+                   OnClick="Done">Done</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly (ChartKind Kind, string Name, string Icon)[] s_Kinds =
+    [
+        (ChartKind.Bars, "Bars", Icons.Material.Outlined.BarChart),
+        (ChartKind.Lines, "Lines", Icons.Material.Outlined.ShowChart),
+        (ChartKind.Ranking, "Ranking", Icons.Material.Outlined.Sort),
+        (ChartKind.Share, "Share", Icons.Material.Outlined.DonutLarge)
+    ];
+
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter] public CustomChartSettings? Chart { get; set; }
+
+    private CustomChartSettings m_Chart = new();
+
+    protected override void OnInitialized() => m_Chart = Chart?.Copy() ?? new CustomChartSettings();
+
+    private void KindChanged(ChartKind kind)
+    {
+        m_Chart.Kind = kind;
+        // Rankings and shares need something to rank.
+        if (!m_Chart.OverTime && m_Chart.Split == ChartSplit.None)
+            m_Chart.Split = ChartSplit.Category;
+    }
+
+    private void Done()
+    {
+        m_Chart.Title = m_Chart.Title.Trim();
+        m_Chart.Top = Math.Clamp(m_Chart.Top, 1, CustomChartSettings.MaxTop);
+        MudDialog.Close(DialogResult.Ok(m_Chart));
+    }
+}
