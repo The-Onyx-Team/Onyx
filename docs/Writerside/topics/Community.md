@@ -26,7 +26,8 @@ once earned, is never taken away, even when the data it came from is older than 
 | Event badges | Completing an event |
 
 Days without any recorded time count as "Onyx didn't record", not as "no screen time", so turning a device off
-doesn't earn badges. The catalogue is `BadgeCatalog` and the rules are `BadgeEvaluator`
+doesn't earn badges. Hidden apps and categories still count for badges and events, so hiding an app doesn't earn
+them either. The catalogue is `BadgeCatalog` and the rules are `BadgeEvaluator`
 (`src/Onyx.App/Onyx.App.Shared/Services/Community/`); a badge's id must never change once released.
 
 ### Showing badges
@@ -35,8 +36,13 @@ Showing badges is off by default. Turning on **Show my badges on the community p
 Settings → Community page) stores the badges with the user name on the server, readable, so that others can see
 them on the leaderboard. Turning it off deletes them from the server; they stay in the encrypted settings.
 
-The server can't check most badges, since it can't read usage. It does check event badges: it keeps one only if
-the user's participation in that event is marked completed.
+The server can't check most badges, since it can't read usage. It accepts only the ids it knows (`Badges.Known` in
+`CommunityDto.cs`, which must list every id of `BadgeCatalog`) and leaves out others, such as badges of a newer
+version. It does check event badges: it keeps one only if the user's participation in that event is marked
+completed.
+
+If turning it off can't reach the server, the setting stays on and the page says so; the next time the goals or
+community page opens, a profile still on the server while the setting is off is deleted.
 
 ## Events
 
@@ -54,7 +60,9 @@ With all lists empty, all screen time counts. A limit of 0 means none at all.
 Users join an event on the community page. Their devices evaluate it in the user's time zone each time the goals or
 community page opens, and report only the status (joined, on track, missed, completed) and the number of days kept.
 A day over the limit fails the event at once. Once the last day is over and every day was kept, the event is
-completed and its badge is earned. Others see how many people take part and how many are on track, completed or
+completed and its badge is earned. Usage is loaded from the start of every joined event without a result yet, even
+when that is longer ago than the badge window. Failed and completed are final: the server refuses any later change,
+and accepts completed only once the last day is over in the first time zone (10:00 UTC that day). Others see how many people take part and how many are on track, completed or
 missed; never who.
 
 ### Who can create events
@@ -67,6 +75,10 @@ Onyx__Admins__1=someone@example.com
 ```
 
 In Development, `admin@admin.com` (the seeded account) is an admin.
+
+Deleting an event removes it from the page and removes the participations that didn't complete it. If anyone
+completed it, the event is kept, marked deleted (`DeletedAt`), with their participations, so their badges stay on
+the community page with the event's title. It goes away when the last of them leaves it.
 
 ## Research articles
 

@@ -151,6 +151,7 @@ public class UsageSummaryTest
         var site = Usage(1, "Firefox", hour, 30, category: "Video");
         site.Domain = "youtube.com";
         site.AppCategory = "Browsing";
+        site.HasWebsiteCategory = true;
         var rest = Usage(1, "Firefox", hour, 10, category: "Browsing");
         rest.AppCategory = "Browsing";
 
@@ -159,5 +160,20 @@ public class UsageSummaryTest
         summary.Apps.Single().Category.ShouldBe("Browsing");
         summary.Categories.Select(c => (c.Name, c.Time.TotalMinutes)).ShouldBe([("Video", 30), ("Browsing", 10)]);
         summary.Websites.Single().Category.ShouldBe("Video");
+    }
+
+    [Fact]
+    public void Create_GivesABrowserWithoutCategoryNoneOfItsWebsites()
+    {
+        var day = new DateTime(2026, 11, 9);
+        var hour = new DateTime(2026, 11, 9, 8, 0, 0, DateTimeKind.Utc);
+        var site = Usage(1, "Firefox", hour, 30, category: "Video");
+        site.Domain = "youtube.com";
+        site.HasWebsiteCategory = true;
+        var rest = Usage(1, "Firefox", hour, 10, category: null);
+
+        var summary = UsageSummary.Create([site, rest], day, day.AddDays(1), DashboardRange.Day, s_Vienna);
+
+        summary.Apps.Single().Category.ShouldBeNull();
     }
 }

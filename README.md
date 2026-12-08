@@ -1,4 +1,4 @@
-<a id="top"></a>
+d<a id="top"></a>
 <h1 align="center">
   <img src="src/Onyx.App/Onyx.App.Shared/wwwroot/img/Icon.png" alt="Onyx logo" width="110">
   <br>

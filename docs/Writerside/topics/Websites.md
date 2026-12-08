@@ -50,6 +50,9 @@ settings (`VaultSettings.Websites`, by domain; a setting covers the subdomains t
 - **Belongs to app**: the website counts for that app's goals, so a YouTube goal also covers `youtube.com` in the
   browser. Renaming the app updates the link.
 
+Hiding a browser, or the browser's category, hides all its websites too, also those with a visible category of their
+own. A website in a hidden category is hidden on its own, while the browser's other time stays visible.
+
 The dashboard's apps and websites tables have a search field that matches names and categories.
 
 ## Turning it on

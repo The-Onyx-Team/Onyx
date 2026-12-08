@@ -74,7 +74,7 @@ public static class IntegrationSnapshotBuilder
                 unlocksByDay.GetValueOrDefault(day),
                 settings.Apps
                     ? rows.GroupBy(r => r.AppId)
-                        .Select(g => new IntegrationApp(g.First().AppName, g.First().AppCategory ?? g.First().Category, Minutes(g),
+                        .Select(g => new IntegrationApp(g.First().AppName, g.First().GetAppCategory(), Minutes(g),
                             g.Where(r => r.Domain is null).Sum(r => r.Opens)))
                         .OrderByDescending(a => a.Minutes).ToList()
                     : null,

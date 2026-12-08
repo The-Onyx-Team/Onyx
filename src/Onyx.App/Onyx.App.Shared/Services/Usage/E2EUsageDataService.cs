@@ -11,11 +11,12 @@ public sealed class E2EUsageDataService(OnyxApiClient api, VaultService vault, A
 {
     private List<DeviceDto>? m_Devices;
 
-    public async Task<List<UsageDto>> GetUsageDataAsync(DateTime startTime, DateTime endTime, int? deviceId = null) =>
-        (await GetUsageAndUnlocksAsync(startTime, endTime, deviceId)).Usage;
+    public async Task<List<UsageDto>> GetUsageDataAsync(DateTime startTime, DateTime endTime, int? deviceId = null,
+        bool includeHidden = false) =>
+        (await GetUsageAndUnlocksAsync(startTime, endTime, deviceId, includeHidden)).Usage;
 
     public async Task<(List<UsageDto> Usage, List<DeviceUnlocks> Unlocks)> GetUsageAndUnlocksAsync(DateTime startTime,
-        DateTime endTime, int? deviceId = null)
+        DateTime endTime, int? deviceId = null, bool includeHidden = false)
     {
         var rows = await GetDecryptedAsync(startTime, endTime, deviceId);
         var groups = await catalog.GroupsByTagAsync();
@@ -38,7 +39,9 @@ public sealed class E2EUsageDataService(OnyxApiClient api, VaultService vault, A
             }
 
             var group = groups.GetValueOrDefault(row.Tag);
-            if (group?.Hidden == true)
+            // A hidden app (or one in a hidden category) is left out with all its websites, also those with a
+            // visible category of their own.
+            if (group?.Hidden == true && !includeHidden)
                 continue;
             var entry = group?.Members.First(m => m.Tag == row.Tag);
             var appCategory = group?.Category ?? entry?.Category;
@@ -48,7 +51,7 @@ public sealed class E2EUsageDataService(OnyxApiClient api, VaultService vault, A
                 var website = settings.WebsiteOf(domain);
                 var websiteCategory = string.IsNullOrWhiteSpace(website?.Category) ? null : website.Category.Trim();
                 // A website in a hidden category is left out like an app in one.
-                if (websiteCategory is not null && settings.IsCategoryHidden(websiteCategory))
+                if (websiteCategory is not null && !includeHidden && settings.IsCategoryHidden(websiteCategory))
                     continue;
                 result.Add(new UsageDto
                 {
@@ -58,6 +61,7 @@ public sealed class E2EUsageDataService(OnyxApiClient api, VaultService vault, A
                     AppIdentifier = row.Payload.AppIdentifier,
                     Category = websiteCategory ?? appCategory,
                     AppCategory = appCategory,
+                    HasWebsiteCategory = websiteCategory is not null,
                     WebsiteApp = string.IsNullOrWhiteSpace(website?.App) ? null : website.App.Trim(),
                     DeviceId = row.DeviceId,
                     DeviceName = deviceNames.GetValueOrDefault(row.DeviceId, "Removed device"),

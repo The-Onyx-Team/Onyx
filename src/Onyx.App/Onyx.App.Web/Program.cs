@@ -150,6 +150,8 @@ if (ExternalLoginCredentials(config, "GitHub") is { } gitHub)
         options.ClientId = gitHub.Id;
         options.ClientSecret = gitHub.Secret;
         options.CallbackPath = "/signin-oidc-github";
+        // Without it only the public profile email is read, which most accounts don't have.
+        options.Scope.Add("user:email");
     });
 }
 

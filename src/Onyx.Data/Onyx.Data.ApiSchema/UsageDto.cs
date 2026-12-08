@@ -13,9 +13,16 @@ public class UsageDto
     /// website's.</summary>
     public string? Category { get; set; }
 
-    /// <summary>The app's own category, also on rows of websites that have one of their own. Null: same as
-    /// <see cref="Category"/>.</summary>
+    /// <summary>The app's own category, also on rows of websites that have one of their own. Use
+    /// <see cref="GetAppCategory"/> to read it.</summary>
     public string? AppCategory { get; set; }
+
+    /// <summary>True when <see cref="Category"/> is the website's own category, not the app's.</summary>
+    public bool HasWebsiteCategory { get; set; }
+
+    /// <summary>The app's own category, never a website's: data without website categories only sets
+    /// <see cref="Category"/>.</summary>
+    public string? GetAppCategory() => HasWebsiteCategory ? AppCategory : AppCategory ?? Category;
 
     /// <summary>For a website the user linked to an app (youtube.com to YouTube): that app's name. Goals for the
     /// app count this time too.</summary>

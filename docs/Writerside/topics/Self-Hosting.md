@@ -51,11 +51,22 @@ The container's health check calls `/alive`.
 ### External logins (Google, Microsoft, GitHub)
 
 When both values of a provider are set, its button shows on the sign-in and sign-up pages, in the browser and in
-the Android app. Register the server's callback with the provider: `https://onyx.example.com/signin-google`,
-`/signin-microsoft` or `/signin-github`. The apps open the system browser and get the result back through
-`onyx://external`; nothing more has to be registered for that. New accounts are only created after the user
-agreed to the privacy policy. Accounts with two-factor authentication need their code here too. The Windows app
-signs in with a password only.
+the Android app. Register the server's callback (redirect URI) with the provider:
+
+| Provider | Callback |
+|---|---|
+| Google | `https://onyx.example.com/signin-oidc` |
+| Microsoft | `https://onyx.example.com/signin-microsoft` |
+| GitHub | `https://onyx.example.com/signin-oidc-github` (the OAuth App's "Authorization callback URL") |
+
+Scheme and host must be exactly those users open Onyx with; behind a reverse proxy, set
+`ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so that the server builds the `https://` callback. Onyx needs each
+account's email address. GitHub sends it because Onyx asks for the `user:email` scope, so an OAuth App needs no
+further setup; a GitHub App instead needs the account permission *Email addresses* set to read-only.
+
+The apps open the system browser and get the result back through `onyx://external`; nothing more has to be
+registered for that. New accounts are only created after the user agreed to the privacy policy. Accounts with
+two-factor authentication need their code here too. The Windows app signs in with a password only.
 
 ### Two-factor authentication
 

@@ -95,7 +95,7 @@ public sealed class UsageSummary
                 Opens = g.Where(r => r.Usage.Domain is null).Sum(r => r.Usage.Opens)
             })
             .OrderByDescending(a => a.Time)
-            .Select(a => new AppTotal(a.First.AppId, a.First.AppName, a.First.AppCategory ?? a.First.Category, a.Time,
+            .Select(a => new AppTotal(a.First.AppId, a.First.AppName, a.First.GetAppCategory(), a.Time,
                 ShareOf(a.Time), a.Opens))
             .ToList();
 

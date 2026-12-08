@@ -32,8 +32,8 @@ public sealed class CommunityService(
     IDeviceManager devices,
     ILogger<CommunityService> logger)
 {
-    /// <summary>Days of usage loaded: the goal history plus a little, which also covers every event still listed
-    /// that a user can have joined while it ran.</summary>
+    /// <summary>Days of usage loaded at least: the goal history plus a little. Older joined events without a final
+    /// result load from their start (<see cref="LoadFrom"/>).</summary>
     public const int LoadDays = GoalEvaluator.HistoryDays + 7;
 
     public Task<CommunityDto> GetAsync() => api.SendAuthorizedAsync<CommunityDto>(HttpMethod.Get, "/api/community");
@@ -48,8 +48,10 @@ public sealed class CommunityService(
         var community = await GetAsync();
         var settings = await vault.GetSettingsAsync();
 
-        var from = today.AddDays(-LoadDays).ToDateTime(TimeOnly.MinValue);
-        var rows = await usage.GetUsageDataAsync(TimeZoneInfo.ConvertTimeToUtc(from, zone), DateTime.UtcNow.AddHours(2));
+        // Hiding an app or a category must not earn a badge or pass an event.
+        var from = LoadFrom(community.Events, today).ToDateTime(TimeOnly.MinValue);
+        var rows = await usage.GetUsageDataAsync(TimeZoneInfo.ConvertTimeToUtc(from, zone), DateTime.UtcNow.AddHours(2),
+            includeHidden: true);
         var deviceList = await devices.GetDevices();
         var names = deviceList.ToDictionary(d => d.Id, d => d.Name);
         var platforms = deviceList.ToDictionary(d => d.Id, d => d.Platform);
@@ -57,25 +59,37 @@ public sealed class CommunityService(
         // Events the user joined
         var progress = new Dictionary<int, EventProgress>();
         var found = new List<EarnedBadge>();
+        // Events the server has as completed for this user: their badges are the event badges it accepts.
+        var completed = new HashSet<int>();
+        var reported = false;
         foreach (var e in community.Events.Where(e => e.Mine is not null))
         {
             var p = EventEvaluator.Evaluate(e, rows, zone, today, platforms);
             progress[e.Id] = p;
-            if (p.Status == EventStatus.Completed)
+            // A failed or completed result is final (the server refuses changes).
+            if (e.Mine!.Status is EventStatus.Completed or EventStatus.Failed)
+            {
+                if (e.Mine.Status == EventStatus.Completed)
+                    completed.Add(e.Id);
+            }
+            else if (e.Mine.Status != p.Status || e.Mine.DaysMet != p.DaysMet)
+            {
+                try
+                {
+                    await api.SendAuthorizedAsync<object?>(HttpMethod.Put, $"/api/community/events/{e.Id}/status",
+                        new EventStatusDto(p.Status, p.DaysMet));
+                    reported = true;
+                    if (p.Status == EventStatus.Completed)
+                        completed.Add(e.Id);
+                }
+                catch (HttpRequestException ex)
+                {
+                    logger.LogWarning(ex, "Could not report the status of event {Event}", e.Id);
+                }
+            }
+
+            if (completed.Contains(e.Id))
                 found.Add(new EarnedBadge { Id = Badges.ForEvent(e.Id), EarnedOn = e.EndsOn, Title = e.Title });
-            // A failed or completed result doesn't change any more.
-            if (e.Mine!.Status is EventStatus.Completed or EventStatus.Failed
-                || (e.Mine.Status == p.Status && e.Mine.DaysMet == p.DaysMet))
-                continue;
-            try
-            {
-                await api.SendAuthorizedAsync<object?>(HttpMethod.Put, $"/api/community/events/{e.Id}/status",
-                    new EventStatusDto(p.Status, p.DaysMet));
-            }
-            catch (HttpRequestException ex)
-            {
-                logger.LogWarning(ex, "Could not report the status of event {Event}", e.Id);
-            }
         }
 
         // Badges
@@ -85,23 +99,28 @@ public sealed class CommunityService(
         if (found.Any(b => settings.Badges.All(e => e.Id != b.Id)))
             settings = await vault.UpdateSettingsAsync(s => added = BadgeEvaluator.Merge(s, found));
 
-        if (settings.Community.ShowBadges && !SameBadges(community.MyProfile, settings.Badges))
+        var changed = reported;
+        try
         {
-            try
+            if (settings.Community.ShowBadges && !SameBadges(community, completed, settings.Badges))
             {
                 await PublishAsync(settings.Badges);
-                community = await GetAsync();
+                changed = true;
             }
-            catch (HttpRequestException ex)
+            else if (!settings.Community.ShowBadges && community.MyProfile is not null)
             {
-                logger.LogWarning(ex, "Could not publish the badges");
+                // Turning it off didn't reach the server (SetShowBadgesAsync): take the profile down now.
+                await api.SendAuthorizedAsync<object?>(HttpMethod.Delete, "/api/community/profile");
+                changed = true;
             }
         }
-        else if (community.Events.Any(e => e.Mine is not null && progress.TryGetValue(e.Id, out var p)
-                                           && (e.Mine.Status != p.Status || e.Mine.DaysMet != p.DaysMet)))
+        catch (HttpRequestException ex)
         {
-            community = await GetAsync();
+            logger.LogWarning(ex, "Could not update the community profile");
         }
+
+        if (changed)
+            community = await GetAsync();
 
         return new CommunityState(community, settings.Badges.OrderByDescending(b => b.EarnedOn).ToList(), added,
             settings.Community.ShowBadges, progress);
@@ -113,11 +132,19 @@ public sealed class CommunityService(
     {
         try
         {
-            var settings = await vault.UpdateSettingsAsync(s => s.Community.ShowBadges = show);
             if (show)
+            {
+                var settings = await vault.UpdateSettingsAsync(s => s.Community.ShowBadges = true);
                 await PublishAsync(settings.Badges);
+            }
             else
+            {
+                // Taken down first: if that fails, the setting stays on and the page says so, rather than showing
+                // "off" while the profile is still public. RefreshAsync also retries.
                 await api.SendAuthorizedAsync<object?>(HttpMethod.Delete, "/api/community/profile");
+                await vault.UpdateSettingsAsync(s => s.Community.ShowBadges = false);
+            }
+
             return null;
         }
         catch (Exception e) when (e is HttpRequestException or NotSignedInException)
@@ -130,8 +157,35 @@ public sealed class CommunityService(
         api.SendAuthorizedAsync<object?>(HttpMethod.Put, "/api/community/profile",
             new PublicProfileDto(badges.Select(b => new BadgeDto(b.Id, b.EarnedOn)).ToList()));
 
-    private static bool SameBadges(PublicProfileDto? profile, IReadOnlyList<EarnedBadge> badges) =>
-        profile is not null && profile.Badges.Select(b => b.Id).ToHashSet().SetEquals(badges.Select(b => b.Id));
+    /// <summary>
+    /// Whether the published profile already shows what the server would accept of <paramref name="badges"/>: known
+    /// badges, and event badges of events it has as completed. Event badges of events no longer listed (deleted or
+    /// left) count as they are on the profile, so a badge the server drops doesn't republish on every visit.
+    /// </summary>
+    public static bool SameBadges(CommunityDto community, IReadOnlySet<int> completed, IReadOnlyList<EarnedBadge> badges)
+    {
+        if (community.MyProfile is not { } profile)
+            return false;
+        var shown = profile.Badges.Select(b => b.Id).ToHashSet();
+        var listed = community.Events.Select(e => e.Id).ToHashSet();
+        var expected = badges.Select(b => b.Id)
+            .Where(id => Badges.EventOf(id) is { } e
+                ? listed.Contains(e) ? completed.Contains(e) : shown.Contains(id)
+                : Badges.Known.Contains(id))
+            .ToHashSet();
+        return shown.SetEquals(expected);
+    }
+
+    /// <summary>The first day to load: <see cref="LoadDays"/> back, or the start of an older joined event that
+    /// has no final result yet (days not loaded would count as days without use).</summary>
+    public static DateOnly LoadFrom(IEnumerable<CommunityEventDto> events, DateOnly today)
+    {
+        var from = today.AddDays(-LoadDays);
+        foreach (var e in events)
+            if (e.Mine is { Status: not (EventStatus.Completed or EventStatus.Failed) } && e.StartsOn < from)
+                from = e.StartsOn;
+        return from;
+    }
 
     public Task<string?> JoinAsync(int eventId) => TryAsync(HttpMethod.Post, $"/api/community/events/{eventId}/join");
 

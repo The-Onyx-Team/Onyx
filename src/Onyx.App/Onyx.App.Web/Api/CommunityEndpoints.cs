@@ -92,7 +92,8 @@ public static class CommunityEndpoints
     {
         var since = today.AddDays(-PastEventDays);
         var events = await db.CommunityEvents.AsNoTracking()
-            .Where(e => e.EndsOn >= since || db.EventParticipants.Any(p => p.EventId == e.Id && p.UserId == userId))
+            .Where(e => e.DeletedAt == null
+                        && (e.EndsOn >= since || db.EventParticipants.Any(p => p.EventId == e.Id && p.UserId == userId)))
             .ToListAsync();
         var ids = events.Select(e => e.Id).ToList();
         var counts = await db.EventParticipants.AsNoTracking()
@@ -141,8 +142,10 @@ public static class CommunityEndpoints
             return Results.BadRequest($"At most {Badges.MaxPerProfile} badges.");
         if (badges.Any(b => !Badges.IsValidId(b.Id) || b.EarnedOn > tomorrow || b.EarnedOn.Year < 2000))
             return Results.BadRequest("Invalid badge.");
+        // Badges this server doesn't know (a newer app) are left out, so nobody can make up badges.
+        badges.RemoveAll(b => !Badges.IsAccepted(b.Id));
 
-        // Event badges are the one kind the server can check.
+        // Event badges are the one kind the server can check (also of deleted events, see DeleteEventAsync).
         var eventIds = badges.Select(b => Badges.EventOf(b.Id)).OfType<int>().ToList();
         if (eventIds.Count > 0)
         {
@@ -201,7 +204,7 @@ public static class CommunityEndpoints
         if (Validate(dto) is { } error)
             return Results.BadRequest(error);
         var entity = await db.CommunityEvents.FindAsync(id);
-        if (entity is null)
+        if (entity is null || entity.DeletedAt is not null)
             return Results.NotFound();
 
         Apply(entity, dto);
@@ -209,15 +212,32 @@ public static class CommunityEndpoints
         return Results.NoContent();
     }
 
+    /// <summary>
+    /// Deletes an event. Badges already earned stay: if anyone completed it, the event is only marked deleted and
+    /// keeps the completed participations (and its title), which their event badges need.
+    /// </summary>
     public static async Task<IResult> DeleteEventAsync([FromRoute] int id, ApplicationDbContext db,
-        CurrentUser currentUser, IOptionsSnapshot<OnyxServerOptions> options)
+        CurrentUser currentUser, IOptionsSnapshot<OnyxServerOptions> options, TimeProvider time)
     {
         if (!(await AdminAsync(db, currentUser, options)).Admin)
             return NotAdmin();
-        await db.EventParticipants.Where(p => p.EventId == id).ExecuteDeleteAsync();
-        return await db.CommunityEvents.Where(e => e.Id == id).ExecuteDeleteAsync() > 0
-            ? Results.NoContent()
-            : Results.NotFound();
+        var entity = await db.CommunityEvents.FindAsync(id);
+        if (entity is null || entity.DeletedAt is not null)
+            return Results.NotFound();
+
+        await db.EventParticipants.Where(p => p.EventId == id && p.Status != (int)EventStatus.Completed)
+            .ExecuteDeleteAsync();
+        if (await db.EventParticipants.AnyAsync(p => p.EventId == id))
+        {
+            entity.DeletedAt = time.GetUtcNow().UtcDateTime;
+            await db.SaveChangesAsync();
+        }
+        else
+        {
+            await db.CommunityEvents.Where(e => e.Id == id).ExecuteDeleteAsync();
+        }
+
+        return Results.NoContent();
     }
 
     // Not Results.Forbid(): that would go to the cookie scheme and redirect (see Program.ApiPolicy).
@@ -283,7 +303,7 @@ public static class CommunityEndpoints
         var userId = await currentUser.GetRequiredUserIdAsync();
         var now = time.GetUtcNow().UtcDateTime;
         var entity = await db.CommunityEvents.FindAsync(id);
-        if (entity is null)
+        if (entity is null || entity.DeletedAt is not null)
             return Results.NotFound();
         // One day of grace for time zones ahead of UTC.
         if (entity.EndsOn < DateOnly.FromDateTime(now).AddDays(-1))
@@ -303,6 +323,9 @@ public static class CommunityEndpoints
     {
         var userId = await currentUser.GetRequiredUserIdAsync();
         await db.EventParticipants.Where(p => p.EventId == id && p.UserId == userId).ExecuteDeleteAsync();
+        // A deleted event is only kept for its participants.
+        if (!await db.EventParticipants.AnyAsync(p => p.EventId == id))
+            await db.CommunityEvents.Where(e => e.Id == id && e.DeletedAt != null).ExecuteDeleteAsync();
         return Results.NoContent();
     }
 
@@ -312,15 +335,16 @@ public static class CommunityEndpoints
         var userId = await currentUser.GetRequiredUserIdAsync();
         var participant = await db.EventParticipants.Include(p => p.Event)
             .FirstOrDefaultAsync(p => p.EventId == id && p.UserId == userId);
-        if (participant?.Event is not { } entity)
+        if (participant?.Event is not { DeletedAt: null } entity)
             return Results.NotFound();
 
         var now = time.GetUtcNow().UtcDateTime;
         var days = entity.EndsOn.DayNumber - entity.StartsOn.DayNumber + 1;
         if (!Enum.IsDefined(dto.Status) || dto.DaysMet < 0 || dto.DaysMet > days)
             return Results.BadRequest("Invalid status.");
-        // Completed only once the last day is over somewhere: in UTC it is then at least that day.
-        if (dto.Status == EventStatus.Completed && DateOnly.FromDateTime(now) < entity.EndsOn)
+        if ((EventStatus)participant.Status is EventStatus.Completed or EventStatus.Failed)
+            return Results.Conflict("The result of this event is final.");
+        if (dto.Status == EventStatus.Completed && now < EarliestEnd(entity.EndsOn))
             return Results.BadRequest("The event isn't over yet.");
 
         participant.Status = (int)dto.Status;
@@ -329,6 +353,10 @@ public static class CommunityEndpoints
         await db.SaveChangesAsync();
         return Results.NoContent();
     }
+
+    /// <summary>When the last day of an event is over in the first time zone (UTC+14): 10:00 UTC that day. A
+    /// result can't be final before.</summary>
+    public static DateTime EarliestEnd(DateOnly endsOn) => endsOn.ToDateTime(new TimeOnly(10, 0), DateTimeKind.Utc);
 
     /// <summary>The user's community data, for the personal data report.</summary>
     public static async Task<CommunityDataDto> PersonalDataAsync(ApplicationDbContext db, string userId)

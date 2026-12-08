@@ -102,12 +102,24 @@ public static partial class Badges
     /// <summary>Most badges one profile can show.</summary>
     public const int MaxPerProfile = 300;
 
+    /// <summary>Ids of the badges Onyx works out from the user's data (titles and icons are in the app's
+    /// <c>BadgeCatalog</c>). The server accepts only these and event badges. Never rename or reuse one.</summary>
+    public static readonly IReadOnlySet<string> Known = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "first-week", "first-goal", "streak-7", "streak-30", "streak-100", "weekly-streak-4", "light-day",
+        "light-week", "cut-back", "quiet-nights"
+    };
+
     /// <summary>Badge of a completed event.</summary>
     public static string ForEvent(int eventId) => $"event-{eventId}";
 
     /// <summary>The event of an event badge; null for other badges.</summary>
     public static int? EventOf(string badgeId) =>
         badgeId.StartsWith("event-", StringComparison.Ordinal) && int.TryParse(badgeId[6..], out var id) ? id : null;
+
+    /// <summary>A badge the server accepts on a profile: a known badge or an event badge (which the server checks
+    /// separately).</summary>
+    public static bool IsAccepted(string? id) => id is not null && (Known.Contains(id) || EventOf(id) is not null);
 
     /// <summary>Badge ids: lower case letters, digits and hyphens, up to 64 characters.</summary>
     public static bool IsValidId(string? id) => id is not null && IdPattern().IsMatch(id);

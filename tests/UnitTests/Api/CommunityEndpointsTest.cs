@@ -95,6 +95,17 @@ public class CommunityEndpointsTest : IDisposable
     }
 
     [Fact]
+    public async Task Profile_LeavesOutBadgesTheServerDoesNotKnow()
+    {
+        var made = Enumerable.Range(1, Badges.MaxPerProfile - 1).Select(i => new BadgeDto($"a{i}", s_Today)).ToArray();
+        var shown = (await PutProfileAsync("carol", [..made, new BadgeDto("light-day", s_Today)]))
+            .ShouldBeOfType<Ok<PublicProfileDto>>().Value!;
+
+        shown.Badges.Select(b => b.Id).ShouldBe(["light-day"]);
+        (await GetAsync("carol")).Leaderboard.Single().BadgeCount.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Events_OnlyAdminsManageThem()
     {
         (await CommunityEndpoints.CreateEventAsync(NoTikTok(s_Today, s_Today.AddDays(30)), Db, TestDatabase.As("bob"), s_Options, m_Time))
@@ -107,7 +118,7 @@ public class CommunityEndpointsTest : IDisposable
 
         (await CommunityEndpoints.UpdateEventAsync(id, NoTikTok(s_Today, s_Today.AddDays(10)), Db, TestDatabase.As("bob"), s_Options))
             .ShouldBeOfType<ProblemHttpResult>();
-        (await CommunityEndpoints.DeleteEventAsync(id, Db, TestDatabase.As("bob"), s_Options)).ShouldBeOfType<ProblemHttpResult>();
+        (await CommunityEndpoints.DeleteEventAsync(id, Db, TestDatabase.As("bob"), s_Options, m_Time)).ShouldBeOfType<ProblemHttpResult>();
         (await CommunityEndpoints.UpdateEventAsync(id, NoTikTok(s_Today, s_Today.AddDays(10)) with { Title = " Shorter " }, Db,
             TestDatabase.As("alice"), s_Options)).ShouldBeOfType<NoContent>();
         (await GetAsync("bob")).Events.Single().Title.ShouldBe("Shorter");
@@ -169,6 +180,54 @@ public class CommunityEndpointsTest : IDisposable
         await CommunityEndpoints.JoinAsync(id, Db, bob, m_Time);
         (await CommunityEndpoints.PutStatusAsync(id, new EventStatusDto(EventStatus.Completed, 8), Db, bob, m_Time))
             .ShouldBeOfType<BadRequest<string>>();
+
+        // The last day is first over at 10:00 UTC (in UTC+14).
+        m_Time.SetUtcNow(new DateTimeOffset(2026, 12, 8, 9, 59, 0, TimeSpan.Zero));
+        (await CommunityEndpoints.PutStatusAsync(id, new EventStatusDto(EventStatus.Completed, 8), Db, bob, m_Time))
+            .ShouldBeOfType<BadRequest<string>>();
+        m_Time.SetUtcNow(new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.Zero));
+        (await CommunityEndpoints.PutStatusAsync(id, new EventStatusDto(EventStatus.Completed, 8), Db, bob, m_Time))
+            .ShouldBeOfType<NoContent>();
+    }
+
+    [Theory]
+    [InlineData(EventStatus.Failed)]
+    [InlineData(EventStatus.Completed)]
+    public async Task AFinalResult_DoesNotChange(EventStatus final)
+    {
+        var id = await CreateEventAsync(NoTikTok(s_Today.AddDays(-6), s_Today.AddDays(-1)));
+        var bob = TestDatabase.As("bob");
+        await CommunityEndpoints.JoinAsync(id, Db, bob, m_Time);
+        (await CommunityEndpoints.PutStatusAsync(id, new EventStatusDto(final, 3), Db, bob, m_Time)).ShouldBeOfType<NoContent>();
+
+        var other = final == EventStatus.Failed ? EventStatus.Completed : EventStatus.Failed;
+        (await CommunityEndpoints.PutStatusAsync(id, new EventStatusDto(other, 6), Db, bob, m_Time))
+            .ShouldBeOfType<Conflict<string>>();
+        (await GetAsync("bob")).Events.Single().Mine!.Status.ShouldBe(final);
+    }
+
+    [Fact]
+    public async Task DeletingAnEvent_KeepsTheBadgesOfWhoCompletedIt()
+    {
+        var id = await CreateEventAsync(NoTikTok(s_Today.AddDays(-6), s_Today.AddDays(-1)));
+        var bob = TestDatabase.As("bob");
+        await CommunityEndpoints.JoinAsync(id, Db, bob, m_Time);
+        await CommunityEndpoints.JoinAsync(id, Db, TestDatabase.As("carol"), m_Time);
+        await CommunityEndpoints.PutStatusAsync(id, new EventStatusDto(EventStatus.Completed, 6), Db, bob, m_Time);
+
+        (await CommunityEndpoints.DeleteEventAsync(id, Db, TestDatabase.As("alice"), s_Options, m_Time)).ShouldBeOfType<NoContent>();
+        (await CommunityEndpoints.DeleteEventAsync(id, Db, TestDatabase.As("alice"), s_Options, m_Time)).ShouldBeOfType<NotFound>();
+
+        // No longer listed or open, but bob's badge still counts, with the event's title.
+        (await GetAsync("bob")).Events.ShouldBeEmpty();
+        (await CommunityEndpoints.JoinAsync(id, Db, TestDatabase.As("carol"), m_Time)).ShouldBeOfType<NotFound>();
+        Db.EventParticipants.Select(p => p.UserId).ShouldBe(["bob"]);
+        await PutProfileAsync("bob", new BadgeDto(Badges.ForEvent(id), s_Today));
+        (await GetAsync("bob")).MyProfile!.Badges.Single().ShouldBe(new BadgeDto(Badges.ForEvent(id), s_Today, "No TikTok"));
+
+        // Once the last participant leaves, the event is gone.
+        await CommunityEndpoints.LeaveAsync(id, Db, bob);
+        Db.CommunityEvents.Count().ShouldBe(0);
     }
 
     [Fact]
@@ -184,7 +243,7 @@ public class CommunityEndpointsTest : IDisposable
         Db.EventParticipants.Count().ShouldBe(1);
         Db.PublicProfiles.Count().ShouldBe(0);
 
-        (await CommunityEndpoints.DeleteEventAsync(id, Db, TestDatabase.As("alice"), s_Options)).ShouldBeOfType<NoContent>();
+        (await CommunityEndpoints.DeleteEventAsync(id, Db, TestDatabase.As("alice"), s_Options, m_Time)).ShouldBeOfType<NoContent>();
         Db.EventParticipants.Count().ShouldBe(0);
         Db.CommunityEvents.Count().ShouldBe(0);
     }

@@ -50,6 +50,10 @@ public class CommunityEvent
     [StringLength(256)] public string? CreatedBy { get; set; }
 
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>When an admin deleted an event that participants had completed: it is no longer listed, but stays
+    /// with their completed participations, so their event badges stay valid.</summary>
+    public DateTime? DeletedAt { get; set; }
 }
 
 /// <summary>A user taking part in an event, with the status their devices worked out. Only the counts are shown to
