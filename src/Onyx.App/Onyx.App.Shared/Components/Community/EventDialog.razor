@@ -1,0 +1,108 @@
+@using Onyx.App.Shared.Services.Community
+@using Onyx.Data.ApiSchema
+@inject CommunityService Community
+
+@* Creates or edits a community event (admins only). Lists are entered comma separated. *@
+
+<MudDialog>
+    <DialogContent>
+        <MudTextField T="string" Label="Title" @bind-Value="m_Title" MaxLength="100" Variant="Variant.Outlined" Class="mb-3"
+                      Placeholder="A month without TikTok"/>
+        <MudTextField T="string" Label="Description" @bind-Value="m_Description" MaxLength="2000" Lines="3"
+                      Variant="Variant.Outlined" Class="mb-3"/>
+        <div class="d-flex gap-2 mb-3">
+            <MudDatePicker Label="First day" @bind-Date="m_Start" Variant="Variant.Outlined" Editable="true"/>
+            <MudDatePicker Label="Last day" @bind-Date="m_End" Variant="Variant.Outlined" Editable="true"/>
+        </div>
+        <MudNumericField T="int" Label="At most minutes a day" @bind-Value="m_Minutes" Min="0" Max="1440" Step="5"
+                         Variant="Variant.Outlined" Class="mb-1" HelperText="0: none at all"/>
+
+        <MudText Typo="Typo.subtitle2" Class="mt-4">What counts</MudText>
+        <MudText Typo="Typo.body2" Class="text-muted mb-2">
+            Time counts when it matches any of these, comma separated. Leave all empty for all screen time.
+        </MudText>
+        <MudTextField T="string" Label="Apps (names)" @bind-Value="m_AppNames" Variant="Variant.Outlined" Class="mb-2"
+                      Placeholder="TikTok, Instagram" HelperText="As Onyx shows them; also counts websites linked to the app"/>
+        <MudTextField T="string" Label="Websites" @bind-Value="m_Websites" Variant="Variant.Outlined" Class="mb-2"
+                      Placeholder="tiktok.com" HelperText="Subdomains count too"/>
+        <MudTextField T="string" Label="App identifiers" @bind-Value="m_Apps" Variant="Variant.Outlined" Class="mb-2"
+                      Placeholder="android:com.zhiliangapp.musically" HelperText="Optional, for apps whose names differ by platform"/>
+        <MudTextField T="string" Label="Categories" @bind-Value="m_Categories" Variant="Variant.Outlined" Class="mb-2"
+                      Placeholder="Social, Games" HelperText="Each participant's own categories"/>
+        <MudTextField T="string" Label="Device platforms" @bind-Value="m_Platforms" Variant="Variant.Outlined"
+                      Placeholder="Android" HelperText="Android, Wear OS, Windows or Linux"/>
+
+        <MudText Typo="Typo.body2" Class="mt-4 text-muted">@EventEvaluator.Describe(Rule)</MudText>
+        @if (m_Error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3" Dense="true">@m_Error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="@(m_Saving || !Valid)">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter] public CommunityEventDto? Event { get; set; }
+    [Parameter] public DateOnly Today { get; set; }
+
+    private string? m_Title;
+    private string? m_Description;
+    private DateTime? m_Start;
+    private DateTime? m_End;
+    private int m_Minutes;
+    private string? m_AppNames;
+    private string? m_Websites;
+    private string? m_Apps;
+    private string? m_Categories;
+    private string? m_Platforms;
+    private bool m_Saving;
+    private string? m_Error;
+
+    private bool Valid => !string.IsNullOrWhiteSpace(m_Title) && m_Start is not null && m_End is not null && m_End >= m_Start;
+
+    private EventRuleDto Rule => new(Split(m_Apps), Split(m_AppNames), Split(m_Websites), Split(m_Categories),
+        Split(m_Platforms), m_Minutes);
+
+    protected override void OnInitialized()
+    {
+        if (Event is { } e)
+        {
+            m_Title = e.Title;
+            m_Description = e.Description;
+            m_Start = e.StartsOn.ToDateTime(TimeOnly.MinValue);
+            m_End = e.EndsOn.ToDateTime(TimeOnly.MinValue);
+            m_Minutes = e.Rule.MaxMinutesPerDay;
+            m_AppNames = string.Join(", ", e.Rule.AppNames);
+            m_Websites = string.Join(", ", e.Rule.Websites);
+            m_Apps = string.Join(", ", e.Rule.Apps);
+            m_Categories = string.Join(", ", e.Rule.Categories);
+            m_Platforms = string.Join(", ", e.Rule.Platforms);
+        }
+        else
+        {
+            // Next month by default.
+            var first = new DateOnly(Today.Year, Today.Month, 1).AddMonths(1);
+            m_Start = first.ToDateTime(TimeOnly.MinValue);
+            m_End = first.AddMonths(1).AddDays(-1).ToDateTime(TimeOnly.MinValue);
+        }
+    }
+
+    private static List<string> Split(string? text) =>
+        (text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+    private async Task SaveAsync()
+    {
+        m_Saving = true;
+        m_Error = null;
+        var dto = new SaveEventDto(m_Title!.Trim(), m_Description, DateOnly.FromDateTime(m_Start!.Value),
+            DateOnly.FromDateTime(m_End!.Value), Rule);
+        m_Error = Event is null ? await Community.CreateEventAsync(dto) : await Community.UpdateEventAsync(Event.Id, dto);
+        m_Saving = false;
+        if (m_Error is null)
+            MudDialog.Close(DialogResult.Ok(true));
+    }
+}

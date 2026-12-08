@@ -1,4 +1,6 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using Onyx.Data.ApiSchema;
 
 namespace Onyx.Collector.Core.Crypto;
 
@@ -46,6 +48,41 @@ public sealed class VaultSettings
     /// <summary>Stay in control mode: a question before an app opens (Android).</summary>
     [JsonPropertyName("control")]
     public ControlSettings Control { get; set; } = new();
+
+    /// <summary>The user's settings per website (category, the app it belongs to), by domain as
+    /// <see cref="WebDomain"/> normalizes it. A setting covers the subdomains too; see <see cref="WebsiteOf"/>.</summary>
+    [JsonPropertyName("websites")]
+    public Dictionary<string, WebsiteSettings> Websites { get; set; } = new();
+
+    /// <summary>Badges the user has earned (worked out on their devices; never taken away again).</summary>
+    [JsonPropertyName("badges")]
+    public List<EarnedBadge> Badges { get; set; } = [];
+
+    /// <summary>What the user shows on the server's community page.</summary>
+    [JsonPropertyName("community")]
+    public CommunitySettings Community { get; set; } = new();
+
+    /// <summary>Settings this version doesn't know yet, written by a newer client. Kept as they are, so saving the
+    /// settings here doesn't remove them.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Unknown { get; set; }
+
+    /// <summary>The settings of a website: those of the domain itself, otherwise of the closest parent domain
+    /// (<c>m.youtube.com</c> uses <c>youtube.com</c>'s). Null when there are none.</summary>
+    public WebsiteSettings? WebsiteOf(string? domain)
+    {
+        if (string.IsNullOrEmpty(domain) || Websites.Count == 0)
+            return null;
+        for (var current = domain; ; )
+        {
+            if (Websites.TryGetValue(current, out var website))
+                return website;
+            var dot = current.IndexOf('.');
+            if (dot < 0)
+                return null;
+            current = current[(dot + 1)..];
+        }
+    }
 
     /// <summary>The category an app is counted in: the user's own, otherwise the one its device reported.</summary>
     public string? CategoryOf(string identifier, string? reportedCategory) =>
@@ -109,6 +146,22 @@ public sealed class AppSettings
 
     [JsonIgnore]
     public bool IsEmpty => string.IsNullOrWhiteSpace(Name) && string.IsNullOrWhiteSpace(Category) && !Hidden;
+}
+
+/// <summary>What the user set for one website (and its subdomains).</summary>
+public sealed class WebsiteSettings
+{
+    /// <summary>The category its time counts in, instead of the browser's.</summary>
+    [JsonPropertyName("category"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Category { get; set; }
+
+    /// <summary>The app (its shown name) the website belongs to, e.g. "YouTube" for youtube.com: time on it
+    /// counts towards that app's goals.</summary>
+    [JsonPropertyName("app"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? App { get; set; }
+
+    [JsonIgnore]
+    public bool IsEmpty => string.IsNullOrWhiteSpace(Category) && string.IsNullOrWhiteSpace(App);
 }
 
 public sealed class CategorySettings
@@ -608,3 +661,27 @@ public sealed class ControlSettings
 public sealed record ControlQuestion(
     [property: JsonPropertyName("q")] string Question,
     [property: JsonPropertyName("a")] string Answer);
+
+/// <summary>A badge the user earned.</summary>
+public sealed class EarnedBadge
+{
+    /// <summary>Id from the badge catalogue, or <c>event-&lt;id&gt;</c> for a completed event.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+
+    /// <summary>The user's local date when it was earned.</summary>
+    [JsonPropertyName("on")]
+    public DateOnly EarnedOn { get; set; }
+
+    /// <summary>For event badges: the event's title, so the badge keeps its name after the event is gone.</summary>
+    [JsonPropertyName("title"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Title { get; set; }
+}
+
+public sealed class CommunitySettings
+{
+    /// <summary>The user agreed to show their badges (and user name) to everyone on the server. Off by
+    /// default.</summary>
+    [JsonPropertyName("showBadges")]
+    public bool ShowBadges { get; set; }
+}

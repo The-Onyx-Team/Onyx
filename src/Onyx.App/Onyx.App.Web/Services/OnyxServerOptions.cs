@@ -23,5 +23,14 @@ public sealed class OnyxServerOptions
     /// <summary>The service that delivers emails, if any (e.g. "SMTP2GO, Australia"), shown in the privacy policy.</summary>
     public string? EmailProvider { get; set; }
 
+    /// <summary>
+    /// Email addresses of the accounts that run the community page: they create, edit and delete events
+    /// (<c>Onyx__Admins__0=you@example.com</c>, <c>Onyx__Admins__1=...</c>).
+    /// </summary>
+    public List<string> Admins { get; set; } = [];
+
+    public bool IsAdmin(string? email) =>
+        email is not null && Admins.Any(a => string.Equals(a.Trim(), email.Trim(), StringComparison.OrdinalIgnoreCase));
+
     public const string RegistrationClosedMessage = "Registration is disabled on this server.";
 }

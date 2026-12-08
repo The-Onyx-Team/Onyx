@@ -1,0 +1,27 @@
+@using Onyx.App.Shared.Services.Community
+
+@* One badge: a round icon with its title, and when it was earned. Badges not yet earned are shown faded. *@
+
+<div class="badge-view @(Earned is null ? "badge-locked" : "") @(Compact ? "badge-compact" : "")"
+     title="@($"{Definition.Title}: {Definition.Description}{(Earned is { } on ? $" Earned {on:d MMM yyyy}." : "")}")">
+    <div class="badge-medal">
+        <MudIcon Icon="@Definition.Icon" Size="@(Compact ? Size.Small : Size.Medium)"/>
+    </div>
+    @if (!Compact)
+    {
+        <div class="badge-text">
+            <div class="badge-title">@Definition.Title</div>
+            <div class="badge-description">@(Earned is { } day ? $"Earned {day:d MMM yyyy}" : Definition.Description)</div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public required BadgeDefinition Definition { get; set; }
+
+    /// <summary>When it was earned; null: not earned (yet).</summary>
+    [Parameter] public DateOnly? Earned { get; set; }
+
+    /// <summary>Only the icon, for lists like the leaderboard.</summary>
+    [Parameter] public bool Compact { get; set; }
+}

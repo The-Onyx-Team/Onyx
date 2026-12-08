@@ -235,7 +235,16 @@ public static class AuthEndpoints
             .Select(d => new DeviceDto { Id = d.Id, Name = d.Name!, Platform = d.Platform, LastSeen = d.LastSeen })
             .ToListAsync();
         var vault = await db.UserVaults.AsNoTracking().Where(v => v.UserId == user.Id)
-            .Select(v => (DateTime?)v.CreatedAt).FirstOrDefaultAsync();
+            .Select(v => new
+            {
+                v.CreatedAt,
+                Info = new VaultInfoDto(v.Iterations, v.SettingsVersion, v.Settings.Length, v.Profile != null, v.UpdatedAt)
+            })
+            .FirstOrDefaultAsync();
+        var integrations = await db.Integrations.AsNoTracking().Where(i => i.UserId == user.Id)
+            .OrderBy(i => i.CreatedAt)
+            .Select(i => new IntegrationDto(i.Id, i.CreatedAt, i.LastUsedAt, i.DataUpdatedAt, i.Data == null ? 0 : i.Data.Length))
+            .ToListAsync();
 
         return Results.Ok(new PersonalDataDto(
             user.Id,
@@ -250,13 +259,20 @@ public static class AuthEndpoints
             user.PrivacyPolicyVersion,
             (await userManager.GetLoginsAsync(user)).Select(l => l.ProviderDisplayName ?? l.LoginProvider).ToList(),
             devices.Select(d => { d.LastSeen = Utc(d.LastSeen); return d; }).ToList(),
-            Utc(vault),
+            Utc(vault?.CreatedAt),
             await db.EncryptedUsages.CountAsync(u => u.Device!.UserId == user.Id),
             await db.EncryptedApps.CountAsync(a => a.UserId == user.Id),
             await SocialEndpoints.FriendsOfAsync(db, user.Id),
             await SocialEndpoints.GroupsOfAsync(db, user.Id),
             await db.SharedStats.CountAsync(s => s.OwnerId == user.Id),
-            await db.SharedStats.CountAsync(s => s.RecipientId == user.Id)));
+            await db.SharedStats.CountAsync(s => s.RecipientId == user.Id),
+            vault?.Info is { } info ? info with { UpdatedAt = DateTime.SpecifyKind(info.UpdatedAt, DateTimeKind.Utc) } : null,
+            integrations.Select(i => i with
+            {
+                CreatedAt = DateTime.SpecifyKind(i.CreatedAt, DateTimeKind.Utc), LastUsedAt = Utc(i.LastUsedAt),
+                DataUpdatedAt = Utc(i.DataUpdatedAt)
+            }).ToList(),
+            await CommunityEndpoints.PersonalDataAsync(db, user.Id)));
     }
 
     private static DateTime? Utc(DateTime? time) =>

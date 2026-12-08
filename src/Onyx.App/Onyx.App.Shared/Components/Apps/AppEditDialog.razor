@@ -1,6 +1,7 @@
 @using Onyx.App.Shared.Services.Usage
 @using Onyx.Collector.Core.Crypto
 @inject AppCatalog Catalog
+@inject VaultService Vault
 @inject OnyxJs Js
 @inject IIconFetcher IconFetcher
 
@@ -213,7 +214,23 @@
 
             if (m_Icon is not null || m_ResetIcon)
                 await Catalog.SetCustomIconAsync(selected.Select(m => m.Identifier), m_Icon);
+
+            // Renaming the whole app (not splitting some of it off) keeps its goals and linked websites.
+            var newName = name ?? selected.Select(m => m.ReportedName).FirstOrDefault();
+            if (selected.Count == Group.Members.Count && newName is not null
+                && !string.Equals(newName, Group.Name, StringComparison.CurrentCultureIgnoreCase))
+                await Vault.UpdateSettingsAsync(s => RenameApp(s, Group.Name, newName));
         });
+    }
+
+    /// <summary>Points goals and websites that refer to an app by its name to its new name.</summary>
+    public static void RenameApp(VaultSettings settings, string oldName, string newName)
+    {
+        bool Same(string? name) => string.Equals(name?.Trim(), oldName.Trim(), StringComparison.CurrentCultureIgnoreCase);
+        foreach (var goal in settings.Goals.Where(g => g.Scope == GoalScope.App && Same(g.Target)))
+            goal.Target = newName;
+        foreach (var website in settings.Websites.Values.Where(w => Same(w.App)))
+            website.App = newName;
     }
 
     private Task ResetAsync() => StoreAsync(async () =>

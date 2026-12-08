@@ -85,4 +85,19 @@ public class GoalEvaluatorTest
         progress.Current.ShouldBe(TimeSpan.FromMinutes(5));
         progress.Title.ShouldBe("At most 10 min a day on Laptop");
     }
+
+    [Fact]
+    public void AppGoal_CountsWebsitesLinkedToTheApp()
+    {
+        var goal = new GoalSettings { Scope = GoalScope.App, Target = "YouTube", Period = GoalPeriod.Day, Direction = GoalDirection.AtMost, Minutes = 60, Since = s_Today };
+        var browser = Use(s_Today, 25, app: "Firefox", category: "Video");
+        browser.Domain = "youtube.com";
+        browser.WebsiteApp = "youtube";
+        var other = Use(s_Today, 40, app: "Firefox", category: "Browsing");
+        other.Domain = "github.com";
+
+        var progress = GoalEvaluator.Evaluate(goal, [Use(s_Today, 30, app: "YouTube", category: "Video"), browser, other], s_Zone, s_Today);
+
+        progress.Current.ShouldBe(TimeSpan.FromMinutes(55));
+    }
 }

@@ -9,6 +9,8 @@ public sealed class GoalService(VaultService vault, IUsageDataService usage, IDe
 {
     public async Task<IReadOnlyList<GoalSettings>> GetGoalsAsync() => (await vault.GetSettingsAsync()).Goals;
 
+    public Task<VaultSettings> GetSettingsAsync() => vault.GetSettingsAsync();
+
     public async Task<List<GoalProgress>> EvaluateAsync(TimeZoneInfo zone, DateOnly today)
     {
         var goals = await GetGoalsAsync();

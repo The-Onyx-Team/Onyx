@@ -14,7 +14,8 @@ public enum DashboardRange
 public record AppTotal(int AppId, string Name, string? Category, TimeSpan Time, double Share, int Opens = 0);
 
 /// <param name="Opens">For websites: how often they were opened.</param>
-public record NamedTotal(string Name, TimeSpan Time, double Share, int Opens = 0);
+/// <param name="Category">For websites: the category they count in.</param>
+public record NamedTotal(string Name, TimeSpan Time, double Share, int Opens = 0, string? Category = null);
 
 /// <summary>A chart series: one value (hours) per period.</summary>
 public record SeriesData(string Name, double[] Hours);
@@ -94,7 +95,8 @@ public sealed class UsageSummary
                 Opens = g.Where(r => r.Usage.Domain is null).Sum(r => r.Usage.Opens)
             })
             .OrderByDescending(a => a.Time)
-            .Select(a => new AppTotal(a.First.AppId, a.First.AppName, a.First.Category, a.Time, ShareOf(a.Time), a.Opens))
+            .Select(a => new AppTotal(a.First.AppId, a.First.AppName, a.First.AppCategory ?? a.First.Category, a.Time,
+                ShareOf(a.Time), a.Opens))
             .ToList();
 
         var categories = rows
@@ -115,7 +117,8 @@ public sealed class UsageSummary
         var websiteTime = Sum(websiteRows.Select(r => r.Usage.TimeSpan));
         var websites = websiteRows
             .GroupBy(r => r.Usage.Domain!)
-            .Select(g => new NamedTotal(g.Key, Sum(g.Select(r => r.Usage.TimeSpan)), 0, g.Sum(r => r.Usage.Opens)))
+            .Select(g => new NamedTotal(g.Key, Sum(g.Select(r => r.Usage.TimeSpan)), 0, g.Sum(r => r.Usage.Opens),
+                g.First().Usage.Category))
             .OrderByDescending(w => w.Time)
             .Select(w => w with { Share = websiteTime > TimeSpan.Zero ? w.Time / websiteTime : 0 })
             .ToList();

@@ -261,6 +261,7 @@ app.MapE2EEndpoints();
 app.MapSocialEndpoints();
 app.MapIntegrationEndpoints();
 app.MapDeviceLinkEndpoints();
+app.MapCommunityEndpoints();
 app.MapIconProxy();
 // Public: the apps show it on the privacy and register pages before anyone signs in.
 app.MapGet("/api/info", (Microsoft.Extensions.Options.IOptionsSnapshot<OnyxServerOptions> options) =>

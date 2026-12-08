@@ -39,6 +39,42 @@ public sealed class E2EWebsiteSettings(OnyxApiClient api, VaultService vault, E2
 
     public Task DeleteWebsiteHistoryAsync(Action<string>? progress = null) => RewriteAsync(_ => true, progress);
 
+    public async Task<List<WebsiteEntry>> GetWebsitesAsync(int days = 90)
+    {
+        var settings = await vault.GetSettingsAsync();
+        var end = DateTime.UtcNow.AddHours(1);
+        var rows = await usage.GetDecryptedAsync(end.AddDays(-days), end);
+        var times = rows
+            .SelectMany(r => r.Payload.Parts)
+            .Where(p => p.Domain is not null && !WebDomain.IsExcluded(p.Domain, settings.ExcludedDomains))
+            .GroupBy(p => p.Domain!)
+            .ToDictionary(g => g.Key, g => TimeSpan.FromSeconds(g.Sum(p => p.Seconds)));
+
+        return times.Keys.Union(settings.Websites.Keys)
+            .Select(d => new WebsiteEntry(d, times.GetValueOrDefault(d), settings.Websites.GetValueOrDefault(d)))
+            .OrderByDescending(w => w.Time)
+            .ThenBy(w => w.Domain, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    public async Task SetWebsiteAsync(string domain, string? category, string? app)
+    {
+        var normalized = WebDomain.Normalize(domain)
+                         ?? throw new ArgumentException($"\"{domain}\" is not a valid website, e.g. example.com");
+        var website = new WebsiteSettings
+        {
+            Category = string.IsNullOrWhiteSpace(category) ? null : category.Trim(),
+            App = string.IsNullOrWhiteSpace(app) ? null : app.Trim()
+        };
+        await vault.UpdateSettingsAsync(s =>
+        {
+            if (website.IsEmpty)
+                s.Websites.Remove(normalized);
+            else
+                s.Websites[normalized] = website;
+        });
+    }
+
     /// <summary>Moves the time of matching websites to the browser's time without a website, on all devices.</summary>
     private async Task RewriteAsync(Func<string, bool> matches, Action<string>? progress)
     {

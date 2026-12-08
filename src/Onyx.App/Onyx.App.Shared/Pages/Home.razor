@@ -137,7 +137,7 @@
             }
 
             <MudItem xs="12" md="8">
-                <MudPaper Class="pa-4" Elevation="1">
+                <MudPaper Class="pa-4" Elevation="1" Style="height: 100%">
                     <MudText Typo="Typo.h6">@(m_Summary.Range == DashboardRange.Day ? "By hour (minutes)" : "By day (hours)")</MudText>
                     <MudChart ChartType="ChartType.StackedBar"
                               ChartSeries="@m_ChartSeries"
@@ -150,7 +150,7 @@
             </MudItem>
 
             <MudItem xs="12" md="4">
-                <MudPaper Class="pa-4" Elevation="1">
+                <MudPaper Class="pa-4" Elevation="1" Style="height: 100%">
                     <MudText Typo="Typo.h6">Categories</MudText>
                     <MudChart ChartType="ChartType.Donut"
                               InputData="@m_Summary.Categories.Select(c => c.Time.TotalHours).ToArray()"
@@ -162,12 +162,15 @@
             </MudItem>
 
             <MudItem xs="12" md="8">
-                <MudPaper Class="pa-4" Elevation="1">
+                <MudPaper Class="pa-4" Elevation="1" Style="height: 100%">
                     <div class="d-flex align-center justify-space-between mb-2">
                         <MudText Typo="Typo.h6">Apps</MudText>
                         <MudLink Href="/settings#apps" Typo="Typo.body2">Rename, merge or hide apps</MudLink>
                     </div>
-                    <MudTable Items="m_Summary.Apps" Dense="true" Hover="true" Elevation="0" RowsPerPage="10">
+                    <MudTextField T="string" @bind-Value="m_AppFilter" Placeholder="Search apps or categories" Immediate="true"
+                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2 table-search"/>
+                    <MudTable Items="FilteredApps" Dense="true" Hover="true" Elevation="0" RowsPerPage="10">
                         <HeaderContent>
                             <MudTh>App</MudTh>
                             <MudTh>Category</MudTh>
@@ -202,18 +205,35 @@
                 </MudPaper>
             </MudItem>
 
+            <MudItem xs="12" md="4">
+                <MudPaper Class="pa-4" Elevation="1" Style="height: 100%">
+                    <MudText Typo="Typo.h6" Class="mb-2">Devices</MudText>
+                    @foreach (var device in m_Summary.Devices)
+                    {
+                        <div class="mb-3">
+                            <MudText Typo="Typo.body2">@device.Name: @UsageSummary.Format(device.Time) (@device.Share.ToString("P0"))</MudText>
+                            <MudProgressLinear Color="Color.Tertiary" Value="@(device.Share * 100)"/>
+                        </div>
+                    }
+                </MudPaper>
+            </MudItem>
+
             @if (m_Summary.Websites.Count > 0)
             {
-                <MudItem xs="12" md="8">
+                <MudItem xs="12">
                     <MudPaper Class="pa-4" Elevation="1">
                         <MudText Typo="Typo.h6">Websites</MudText>
                         <MudText Typo="Typo.body2" Class="mb-2">
                             @UsageSummary.Format(m_Summary.WebsiteTime) in browsers on devices that record websites.
-                            <MudLink Href="/settings#websites" Typo="Typo.body2">Excluded websites and history</MudLink>
+                            <MudLink Href="/settings#websites" Typo="Typo.body2">Categories, apps and excluded websites</MudLink>
                         </MudText>
-                        <MudTable Items="m_Summary.Websites" Dense="true" Hover="true" Elevation="0" RowsPerPage="10">
+                        <MudTextField T="string" @bind-Value="m_WebsiteFilter" Placeholder="Search websites or categories" Immediate="true"
+                                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2 table-search"/>
+                        <MudTable Items="FilteredWebsites" Dense="true" Hover="true" Elevation="0" RowsPerPage="10">
                             <HeaderContent>
                                 <MudTh>Website</MudTh>
+                                <MudTh>Category</MudTh>
                                 <MudTh Style="text-align: right">Time</MudTh>
                                 @if (ShowOpens)
                                 {
@@ -223,6 +243,7 @@
                             </HeaderContent>
                             <RowTemplate>
                                 <MudTd DataLabel="Website">@context.Name</MudTd>
+                                <MudTd DataLabel="Category">@(context.Category ?? "-")</MudTd>
                                 <MudTd DataLabel="Time" Style="text-align: right">@UsageSummary.Format(context.Time)</MudTd>
                                 @if (ShowOpens)
                                 {
@@ -240,18 +261,6 @@
                 </MudItem>
             }
 
-            <MudItem xs="12" md="4">
-                <MudPaper Class="pa-4" Elevation="1">
-                    <MudText Typo="Typo.h6" Class="mb-2">Devices</MudText>
-                    @foreach (var device in m_Summary.Devices)
-                    {
-                        <div class="mb-3">
-                            <MudText Typo="Typo.body2">@device.Name: @UsageSummary.Format(device.Time) (@device.Share.ToString("P0"))</MudText>
-                            <MudProgressLinear Color="Color.Tertiary" Value="@(device.Share * 100)"/>
-                        </div>
-                    }
-                </MudPaper>
-            </MudItem>
         </MudGrid>
     }
 </MudContainer>
@@ -266,11 +275,27 @@
     private List<DeviceDto> m_Devices = [];
     private UsageSummary? m_Summary;
     private List<ChartSeries> m_ChartSeries = [];
-    private ChartOptions m_ChartOptions = new();
-    private ChartOptions m_DonutOptions = new();
+    // No tooltips: MudBlazor's tooltip shows a bare number, is first drawn with an invalid size (a flicker) and
+    // stays on touch screens, where a tap never ends with the pointer leaving the chart. The legend, the axis and the
+    // tables below carry the same information.
+    private ChartOptions m_ChartOptions = new() { ShowToolTips = false };
+    private ChartOptions m_DonutOptions = new() { ShowToolTips = false };
     private Dictionary<int, string> m_Icons = new();
     private List<GoalProgress>? m_Goals;
     private string? m_Error;
+    private string? m_AppFilter;
+    private string? m_WebsiteFilter;
+
+    private IEnumerable<AppTotal> FilteredApps => (m_Summary?.Apps ?? [])
+        .Where(a => Matches(m_AppFilter, a.Name, a.Category));
+
+    private IEnumerable<NamedTotal> FilteredWebsites => (m_Summary?.Websites ?? [])
+        .Where(w => Matches(m_WebsiteFilter, w.Name, w.Category));
+
+    private static bool Matches(string? filter, string name, string? category) =>
+        string.IsNullOrWhiteSpace(filter)
+        || name.Contains(filter.Trim(), StringComparison.CurrentCultureIgnoreCase)
+        || (category?.Contains(filter.Trim(), StringComparison.CurrentCultureIgnoreCase) ?? false);
 
     /// <summary>Days of the period up to today, for the daily average of a period that is still running.</summary>
     private int ElapsedDays => m_Summary is null
@@ -389,9 +414,10 @@
                 : Enumerable.Range(0, m_Summary.PeriodLabels.Length).Max(i => m_ChartSeries.Sum(c => c.Data[i]));
             m_ChartOptions = new ChartOptions
             {
-                YAxisTicks = NiceStep(highest), YAxisLines = true, ChartPalette = Onyx.App.Shared.Services.Reports.ReportCharts.Series
+                YAxisTicks = NiceStep(highest), YAxisLines = true, ChartPalette = Onyx.App.Shared.Services.Reports.ReportCharts.Series,
+                ShowToolTips = false
             };
-            m_DonutOptions = new ChartOptions { ChartPalette = await CategoryPaletteAsync(m_Summary.Categories) };
+            m_DonutOptions = new ChartOptions { ChartPalette = await CategoryPaletteAsync(m_Summary.Categories), ShowToolTips = false };
             m_Error = null;
         }
         catch (Exception e)

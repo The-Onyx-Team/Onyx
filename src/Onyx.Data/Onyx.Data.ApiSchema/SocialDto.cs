@@ -46,6 +46,9 @@ public record ReceivedShareDto(
     DateTime UpdatedAt);
 
 /// <summary>What the server stores about a user in plain text, for the personal data report (GDPR Art. 15).</summary>
+/// <param name="Vault">How the user's key is stored (no key material).</param>
+/// <param name="Integrations">The integration keys the server knows (dates and sizes; never the secret).</param>
+/// <param name="Community">Badges shown on the community page and events taken part in.</param>
 public record PersonalDataDto(
     string UserId,
     string? UserName,
@@ -65,4 +68,13 @@ public record PersonalDataDto(
     List<FriendDto> Friends,
     List<GroupDto> Groups,
     int SharesSent,
-    int SharesReceived);
+    int SharesReceived,
+    VaultInfoDto? Vault = null,
+    List<IntegrationDto>? Integrations = null,
+    CommunityDataDto? Community = null);
+
+/// <summary>How the server stores the user's key, without any key material.</summary>
+/// <param name="Iterations">PBKDF2 iterations of the passphrase.</param>
+/// <param name="SettingsVersion">How often the encrypted settings were saved.</param>
+/// <param name="HasProfile">Whether there is an encrypted profile.</param>
+public record VaultInfoDto(int Iterations, int SettingsVersion, int SettingsBytes, bool HasProfile, DateTime UpdatedAt);

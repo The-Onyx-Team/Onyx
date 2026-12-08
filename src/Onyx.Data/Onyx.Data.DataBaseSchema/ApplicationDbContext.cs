@@ -23,6 +23,9 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Friendship> Friendships { get; set; }
     public DbSet<SharedStat> SharedStats { get; set; }
     public DbSet<Integration> Integrations { get; set; }
+    public DbSet<PublicProfile> PublicProfiles { get; set; }
+    public DbSet<CommunityEvent> CommunityEvents { get; set; }
+    public DbSet<EventParticipant> EventParticipants { get; set; }
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -182,6 +185,34 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             .WithMany()
             .HasForeignKey(a => a.UserId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // Community page. Profiles and participations cascade from the user; events don't point at users, so a
+        // participation has two cascade paths from different tables, which SQL Server accepts.
+        builder.Entity<PublicProfile>()
+            .HasOne(a => a.User)
+            .WithOne()
+            .HasForeignKey<PublicProfile>(a => a.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Entity<PublicProfile>()
+            .HasIndex(a => a.BadgeCount);
+
+        builder.Entity<EventParticipant>().HasKey(a => new { a.EventId, a.UserId });
+
+        builder.Entity<EventParticipant>()
+            .HasOne(a => a.Event)
+            .WithMany()
+            .HasForeignKey(a => a.EventId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Entity<EventParticipant>()
+            .HasOne(a => a.User)
+            .WithMany()
+            .HasForeignKey(a => a.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Entity<EventParticipant>()
+            .HasIndex(a => a.UserId);
         //Devices Table config
         builder.Entity<Device>()
             .HasOne(a => a.User)

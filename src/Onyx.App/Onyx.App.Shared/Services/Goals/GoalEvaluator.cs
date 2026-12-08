@@ -96,7 +96,9 @@ public static class GoalEvaluator
         GoalScope.Total => true,
         GoalScope.Device => int.TryParse(goal.Target, out var id) && usage.DeviceId == id,
         GoalScope.Category => string.Equals(usage.Category, goal.Target, StringComparison.CurrentCultureIgnoreCase),
-        GoalScope.App => string.Equals(usage.AppName, goal.Target, StringComparison.CurrentCultureIgnoreCase),
+        // Websites linked to the app (youtube.com to YouTube) count for it too.
+        GoalScope.App => string.Equals(usage.AppName, goal.Target, StringComparison.CurrentCultureIgnoreCase)
+                         || string.Equals(usage.WebsiteApp, goal.Target, StringComparison.CurrentCultureIgnoreCase),
         _ => false
     };
 

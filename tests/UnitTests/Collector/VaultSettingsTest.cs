@@ -57,4 +57,52 @@ public class VaultSettingsTest
         // Reports saved before charts existed have none.
         JsonSerializer.Deserialize<CustomReportSettings>("{\"title\":\"Old\"}")!.Charts.ShouldBeEmpty();
     }
+
+    [Theory]
+    [InlineData("youtube.com", "Video")]
+    [InlineData("m.youtube.com", "Video")]
+    [InlineData("music.youtube.com", "Music & Audio")]
+    [InlineData("a.music.youtube.com", "Music & Audio")]
+    [InlineData("notyoutube.com", null)]
+    [InlineData("com", null)]
+    [InlineData(null, null)]
+    public void WebsiteOf_UsesTheClosestConfiguredDomain(string? domain, string? category)
+    {
+        var settings = new VaultSettings
+        {
+            Websites =
+            {
+                ["youtube.com"] = new WebsiteSettings { Category = "Video", App = "YouTube" },
+                ["music.youtube.com"] = new WebsiteSettings { Category = "Music & Audio" }
+            }
+        };
+
+        settings.WebsiteOf(domain)?.Category.ShouldBe(category);
+        if (category is null)
+            settings.WebsiteOf(domain).ShouldBeNull();
+    }
+
+    [Fact]
+    public void Websites_RoundTrip_WithoutEmptyFields()
+    {
+        var settings = new VaultSettings { Websites = { ["github.com"] = new WebsiteSettings { Category = "Development" } } };
+
+        var json = JsonSerializer.Serialize(settings);
+        json.ShouldContain("\"websites\":{\"github.com\":{\"category\":\"Development\"}}");
+
+        JsonSerializer.Deserialize<VaultSettings>(json)!.Websites["github.com"].Category.ShouldBe("Development");
+    }
+
+    [Fact]
+    public void SettingsOfNewerVersions_SurviveASaveByThisOne()
+    {
+        const string fromNewerClient = """{"apps":{},"badges":[{"id":"week-1h","earned":"2026-12-01"}],"future":42}""";
+
+        var settings = JsonSerializer.Deserialize<VaultSettings>(fromNewerClient)!;
+        settings.Sharing.Level = ShareLevel.Categories;
+        var saved = JsonSerializer.Serialize(settings);
+
+        saved.ShouldContain("\"future\":42");
+        saved.ShouldContain("\"badges\":[{\"id\":\"week-1h\"");
+    }
 }

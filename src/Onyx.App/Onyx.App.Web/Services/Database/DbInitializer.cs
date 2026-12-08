@@ -122,17 +122,40 @@ public class DbInitializer(
                     if (bucket > DateTime.UtcNow)
                         continue;
 
-                    var duration = Math.Clamp(minutes * factor * (0.5 + random.NextDouble()), 1, 60);
-                    m_DbContext.Usages.Add(new Usage
+                    var duration = Math.Round(Math.Clamp(minutes * factor * (0.5 + random.NextDouble()), 1, 60));
+                    // The laptop records websites: most of the browser's time is split over a few of them.
+                    var parts = app.Identifier == "linux:firefox"
+                        ? SplitOverWebsites(duration, random)
+                        : [("", duration)];
+                    foreach (var (domain, part) in parts)
                     {
-                        Id = Guid.NewGuid().ToString(),
-                        Device = device,
-                        App = app,
-                        Date = bucket,
-                        Duration = TimeSpan.FromMinutes(Math.Round(duration))
-                    });
+                        m_DbContext.Usages.Add(new Usage
+                        {
+                            Id = Guid.NewGuid().ToString(),
+                            Device = device,
+                            App = app,
+                            Date = bucket,
+                            Domain = domain,
+                            Duration = TimeSpan.FromMinutes(part)
+                        });
+                    }
                 }
             }
         }
+    }
+
+    private static readonly string[] s_SampleWebsites = ["github.com", "youtube.com", "stackoverflow.com", "reddit.com"];
+
+    /// <summary>Minutes of one browser hour split over two sample websites, the rest without a website.</summary>
+    private static List<(string Domain, double Minutes)> SplitOverWebsites(double minutes, Random random)
+    {
+        var first = s_SampleWebsites[random.Next(s_SampleWebsites.Length)];
+        var second = s_SampleWebsites.Where(w => w != first).ElementAt(random.Next(s_SampleWebsites.Length - 1));
+        var a = Math.Round(minutes * 0.5);
+        var b = Math.Round(minutes * 0.3);
+        var parts = new List<(string, double)> { (first, a), (second, b) };
+        if (minutes - a - b >= 1)
+            parts.Add(("", minutes - a - b));
+        return parts.Where(p => p.Item2 >= 1).ToList();
     }
 }

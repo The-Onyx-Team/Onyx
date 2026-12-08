@@ -1,0 +1,96 @@
+@page "/learn"
+@page "/learn/{Slug}"
+@using Onyx.App.Shared.Services.Learn
+@layout LandingPageLayout
+
+@* Articles on the research behind Onyx (Content/Articles, see ArticleLibrary). Public, like the privacy policy. *@
+
+<div class="public-page">
+    @if (Slug is null)
+    {
+        <PageTitle>What the research says · Onyx</PageTitle>
+        <article class="doc-sheet">
+            <header class="doc-header">
+                <div class="doc-brand">ONYX</div>
+                <h1>What the research says</h1>
+                <p class="doc-subtitle">
+                    Short articles on screen time, attention, sleep and habits, each with the studies behind it.
+                </p>
+            </header>
+            <div class="article-list">
+                @foreach (var article in ArticleLibrary.All)
+                {
+                    <a class="article-item" href="@($"learn/{article.Slug}")">
+                        <h2>@article.Title</h2>
+                        <p>@article.Summary</p>
+                        <span class="article-meta">@article.Minutes min read · @article.Sources.Count @(article.Sources.Count == 1 ? "source" : "sources")</span>
+                    </a>
+                }
+            </div>
+        </article>
+    }
+    else if (m_Article is null)
+    {
+        <PageTitle>Not found · Onyx</PageTitle>
+        <article class="doc-sheet">
+            <h1>Article not found</h1>
+            <p><a href="learn">All articles</a></p>
+        </article>
+    }
+    else
+    {
+        <PageTitle>@m_Article.Title · Onyx</PageTitle>
+        <article class="doc-sheet article">
+            <header class="doc-header">
+                <div class="doc-brand"><a href="learn">WHAT THE RESEARCH SAYS</a></div>
+                <h1>@m_Article.Title</h1>
+                <p class="doc-subtitle">@m_Article.Summary</p>
+                <p class="article-meta">@m_Article.Minutes min read · updated @m_Article.Updated.ToString("d MMMM yyyy")</p>
+            </header>
+            <div class="article-body">
+                @((MarkupString)ArticleMarkdown.ToHtml(m_Article.Body, n => $"learn/{m_Article.Slug}#source-{n}"))
+            </div>
+            @if (m_Article.Sources.Count > 0)
+            {
+                <section class="doc-section article-sources">
+                    <h2>Sources</h2>
+                    <ol>
+                        @foreach (var source in m_Article.Sources)
+                        {
+                            <li id="@($"source-{source.Number}")">
+                                @source.Text
+                                @if (source.Url is { } url)
+                                {
+                                    <br/><a href="@url" target="_blank" rel="noopener">@url</a>
+                                }
+                            </li>
+                        }
+                    </ol>
+                </section>
+            }
+            <nav class="article-nav">
+                @if (Previous is { } previous)
+                {
+                    <a href="@($"learn/{previous.Slug}")">← @previous.Title</a>
+                }
+                <span></span>
+                @if (Next is { } next)
+                {
+                    <a href="@($"learn/{next.Slug}")">@next.Title →</a>
+                }
+            </nav>
+        </article>
+    }
+</div>
+
+@code {
+    [Parameter] public string? Slug { get; set; }
+
+    private Article? m_Article;
+
+    private int Index => m_Article is null ? -1 : ArticleLibrary.All.ToList().IndexOf(m_Article);
+    private Article? Previous => Index > 0 ? ArticleLibrary.All[Index - 1] : null;
+    private Article? Next => Index >= 0 && Index < ArticleLibrary.All.Count - 1 ? ArticleLibrary.All[Index + 1] : null;
+
+    protected override void OnParametersSet() => m_Article = ArticleLibrary.Get(Slug);
+}

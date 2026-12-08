@@ -11,6 +11,7 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject NavigationManager NavigationManager
+@inject Onyx.App.Shared.Services.Community.CommunityService Community
 
 <PageTitle>Settings · Onyx</PageTitle>
 
@@ -34,7 +35,7 @@
         }
         else
         {
-            <MudTextField T="string" @bind-Value="m_AppFilter" Placeholder="Search apps" Immediate="true"
+            <MudTextField T="string" @bind-Value="m_AppFilter" Placeholder="Search apps or categories" Immediate="true"
                           Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                           Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" Clearable="true"/>
             <MudTable Items="FilteredApps" Dense="true" Hover="true" Elevation="0" RowsPerPage="10"
@@ -153,6 +154,66 @@
             browser extension. Only domains are recorded.
         </MudText>
 
+        <MudText Typo="Typo.subtitle1" Class="mt-4">Recorded websites</MudText>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            Give a website a category, and its time counts there instead of in the browser's. Link it to an app, and
+            it counts towards that app's goals too: youtube.com on your computer and the YouTube app on your phone
+            share one limit. Settings cover subdomains (m.youtube.com).
+        </MudText>
+        @if (m_Websites is null)
+        {
+            <MudProgressLinear Indeterminate="true"/>
+        }
+        else if (m_Websites.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="text-muted">No websites recorded in the last 90 days.</MudText>
+        }
+        else
+        {
+            <MudTextField T="string" @bind-Value="m_WebsiteFilter" Placeholder="Search websites or categories"
+                          Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" Clearable="true"/>
+            <MudTable Items="FilteredWebsites" Dense="true" Hover="true" Elevation="0" RowsPerPage="10" Class="website-table">
+                <HeaderContent>
+                    <MudTh>Website</MudTh>
+                    <MudTh Style="text-align: right">90 days</MudTh>
+                    <MudTh>Category</MudTh>
+                    <MudTh>Belongs to app</MudTh>
+                </HeaderContent>
+                <RowTemplate Context="site">
+                    <MudTd DataLabel="Website">@site.Domain</MudTd>
+                    <MudTd DataLabel="90 days" Style="text-align: right; white-space: nowrap">
+                        @(site.Time > TimeSpan.Zero ? Onyx.App.Shared.Services.Dashboard.UsageSummary.Format(site.Time) : "–")
+                    </MudTd>
+                    <MudTd DataLabel="Category">
+                        <MudSelect T="string" Value="@(site.Settings?.Category ?? "")" Dense="true" Margin="Margin.Dense"
+                                   Variant="Variant.Text" aria-label="@($"Category of {site.Domain}")"
+                                   ValueChanged="@(c => SetWebsiteAsync(site, c, site.Settings?.App))">
+                            <MudSelectItem T="string" Value="@("")">The browser's</MudSelectItem>
+                            @foreach (var category in CategoryNames)
+                            {
+                                <MudSelectItem T="string" Value="category">@category</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudTd>
+                    <MudTd DataLabel="Belongs to app">
+                        <MudSelect T="string" Value="@(site.Settings?.App ?? "")" Dense="true" Margin="Margin.Dense"
+                                   Variant="Variant.Text" aria-label="@($"App of {site.Domain}")"
+                                   ValueChanged="@(a => SetWebsiteAsync(site, site.Settings?.Category, a))">
+                            <MudSelectItem T="string" Value="@("")">None</MudSelectItem>
+                            @foreach (var app in AppNames(site.Settings?.App))
+                            {
+                                <MudSelectItem T="string" Value="app">@app</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudTd>
+                </RowTemplate>
+                <PagerContent>
+                    <MudTablePager HideRowsPerPage="true"/>
+                </PagerContent>
+            </MudTable>
+        }
+
         <MudText Typo="Typo.subtitle1" Class="mt-4">Never record these websites</MudText>
         <MudText Typo="Typo.body2" Class="mb-2">
             Subdomains are included. Time on them still counts for the browser, without the website. Adding a
@@ -205,6 +266,23 @@
                 <MudRadio T="ShareLevel" Value="ShareLevel.Categories" Color="Color.Primary">Screen time and categories</MudRadio>
                 <MudRadio T="ShareLevel" Value="ShareLevel.CategoriesAndGoals" Color="Color.Primary">Screen time, categories, goals and streaks</MudRadio>
             </MudRadioGroup>
+        }
+    </MudPaper>
+
+    <MudPaper Class="pa-4 mb-6 settings-section" Elevation="0" Outlined="true" id="community">
+        <MudText Typo="Typo.h6">Community page</MudText>
+        <MudText Class="mt-1 mb-3" Typo="Typo.body2">
+            The <MudLink Href="/community" Typo="Typo.body2">community page</MudLink> shows badges and events to
+            everyone signed in to this server. Your usage is never shown there.
+        </MudText>
+        @if (m_Settings is not null)
+        {
+            <MudSwitch T="bool" Value="m_Settings.Community.ShowBadges" ValueChanged="SetShowBadgesAsync" Color="Color.Primary"
+                       Label="Show my user name and badges on the community page"/>
+            <MudText Typo="Typo.body2" Class="text-muted">
+                Your badges are not encrypted while this is on, so that others can see them. Turning it off removes them
+                from the server.
+            </MudText>
         }
     </MudPaper>
 
@@ -270,11 +348,29 @@
     private IReadOnlyList<AppGroup>? m_Groups;
     private string? m_AppFilter;
     private bool m_ShowHidden;
+    private List<WebsiteEntry>? m_Websites;
+    private string? m_WebsiteFilter;
+
+    private IEnumerable<WebsiteEntry> FilteredWebsites => (m_Websites ?? [])
+        .Where(w => string.IsNullOrWhiteSpace(m_WebsiteFilter)
+                    || w.Domain.Contains(m_WebsiteFilter.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || (w.Settings?.Category?.Contains(m_WebsiteFilter.Trim(), StringComparison.OrdinalIgnoreCase) ?? false)
+                    || (w.Settings?.App?.Contains(m_WebsiteFilter.Trim(), StringComparison.OrdinalIgnoreCase) ?? false));
+
+    private IEnumerable<string> CategoryNames => m_Settings?.Categories.Select(c => c.Name) ?? [];
+
+    /// <summary>Apps a website can belong to (shown ones), plus the one it is linked to already.</summary>
+    private IEnumerable<string> AppNames(string? current) => (m_Groups ?? [])
+        .Where(g => !g.Hidden).Select(g => g.Name)
+        .Append(current).OfType<string>()
+        .Distinct(StringComparer.CurrentCultureIgnoreCase)
+        .Order(StringComparer.CurrentCultureIgnoreCase);
 
     private IEnumerable<AppGroup> FilteredApps => (m_Groups ?? [])
         .Where(a => m_ShowHidden || !a.Hidden)
         .Where(a => string.IsNullOrWhiteSpace(m_AppFilter)
                     || a.Name.Contains(m_AppFilter, StringComparison.OrdinalIgnoreCase)
+                    || (a.Category?.Contains(m_AppFilter, StringComparison.OrdinalIgnoreCase) ?? false)
                     || a.Members.Any(m => m.ReportedName.Contains(m_AppFilter, StringComparison.OrdinalIgnoreCase)
                                           || m.Identifier.Contains(m_AppFilter, StringComparison.OrdinalIgnoreCase)));
 
@@ -292,6 +388,7 @@
         }
 
         await LoadAppsAsync();
+        _ = LoadWebsitesAsync();
 
         // Links like /settings#websites
         var fragment = new Uri(NavigationManager.Uri).Fragment;
@@ -310,6 +407,39 @@
         {
             m_Groups = [];
             Snackbar.Add($"Could not load apps: {e.Message}", Severity.Error);
+        }
+    }
+
+    /// <summary>Decrypts 90 days of usage, so it loads after the rest of the page.</summary>
+    private async Task LoadWebsitesAsync()
+    {
+        try
+        {
+            m_Websites = await WebsiteSettings.GetWebsitesAsync();
+        }
+        catch (Exception e)
+        {
+            m_Websites = [];
+            Snackbar.Add($"Could not load the websites: {e.Message}", Severity.Error);
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task SetWebsiteAsync(WebsiteEntry site, string? category, string? app)
+    {
+        try
+        {
+            await WebsiteSettings.SetWebsiteAsync(site.Domain, category, app);
+            m_Settings = await Vault.GetSettingsAsync();
+            var updated = m_Settings.Websites.GetValueOrDefault(site.Domain);
+            var index = m_Websites!.IndexOf(site);
+            if (index >= 0)
+                m_Websites[index] = site with { Settings = updated };
+        }
+        catch (Exception e)
+        {
+            Snackbar.Add(e is ArgumentException ? e.Message : $"Could not save: {e.Message}", Severity.Error);
         }
     }
 
@@ -402,6 +532,8 @@
                 app.Category = newName;
             foreach (var goal in s.Goals.Where(g => g.Scope == GoalScope.Category && g.Target == name))
                 goal.Target = newName;
+            foreach (var website in s.Websites.Values.Where(w => w.Category == name))
+                website.Category = newName;
         });
         // Apps that only had the reported category get it renamed as their own.
         var reported = (m_Groups ?? []).SelectMany(g => g.Members)
@@ -411,6 +543,7 @@
         if (reported.Count > 0)
             await Catalog.SetSettingsAsync(reported);
         await LoadAppsAsync();
+        await LoadWebsitesAsync();
     }
 
     private async Task DeleteCategoryAsync(string name)
@@ -424,12 +557,24 @@
             s.Categories.RemoveAll(c => c.Name == name);
             foreach (var app in s.Apps.Values.Where(a => a.Category == name))
                 app.Category = null;
+            foreach (var website in s.Websites.Values.Where(w => w.Category == name))
+                website.Category = null;
+            foreach (var domain in s.Websites.Where(w => w.Value.IsEmpty).Select(w => w.Key).ToList())
+                s.Websites.Remove(domain);
         });
         Catalog.Invalidate();
         await LoadAppsAsync();
+        await LoadWebsitesAsync();
     }
 
     private Task SetShareLevelAsync(ShareLevel level) => SaveSettingsAsync(s => s.Sharing.Level = level);
+
+    private async Task SetShowBadgesAsync(bool show)
+    {
+        if (await Community.SetShowBadgesAsync(show) is { } error)
+            Snackbar.Add(error, Severity.Error);
+        m_Settings = await Vault.GetSettingsAsync();
+    }
 
     private async Task SaveSettingsAsync(Action<VaultSettings> change)
     {

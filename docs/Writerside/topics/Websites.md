@@ -40,6 +40,18 @@ domains locally. The server can't: everything about websites is end-to-end encry
   dashboard: it decrypts the affected rows, moves their time to the browser's time without a website, encrypts
   them again and uploads them (`E2EWebsiteSettings`), so browser totals stay the same.
 
+## Categories and apps for websites
+
+In Settings → Websites → Recorded websites, every website gets two optional settings, kept in the encrypted
+settings (`VaultSettings.Websites`, by domain; a setting covers the subdomains too):
+
+- **Category**: the website's time counts in that category instead of the browser's. `github.com` can count as
+  Development while the browser stays Browsing. The browser's own category is unchanged for its other time.
+- **Belongs to app**: the website counts for that app's goals, so a YouTube goal also covers `youtube.com` in the
+  browser. Renaming the app updates the link.
+
+The dashboard's apps and websites tables have a search field that matches names and categories.
+
 ## Turning it on
 
 - **Windows**: Devices page → "Record websites in browsers". This writes host manifests to the app data folder and

@@ -141,4 +141,23 @@ public class UsageSummaryTest
         // Website rows still add up to the browser's total.
         summary.Apps.Single(a => a.Name == "Firefox").Time.ShouldBe(TimeSpan.FromMinutes(55));
     }
+
+    [Fact]
+    public void Create_CountsWebsitesInTheirOwnCategory_AndKeepsTheBrowsersForTheApp()
+    {
+        var day = new DateTime(2026, 11, 9);
+        var hour = new DateTime(2026, 11, 9, 8, 0, 0, DateTimeKind.Utc);
+        // The first row of the browser is a website with a category of its own.
+        var site = Usage(1, "Firefox", hour, 30, category: "Video");
+        site.Domain = "youtube.com";
+        site.AppCategory = "Browsing";
+        var rest = Usage(1, "Firefox", hour, 10, category: "Browsing");
+        rest.AppCategory = "Browsing";
+
+        var summary = UsageSummary.Create([site, rest], day, day.AddDays(1), DashboardRange.Day, s_Vienna);
+
+        summary.Apps.Single().Category.ShouldBe("Browsing");
+        summary.Categories.Select(c => (c.Name, c.Time.TotalMinutes)).ShouldBe([("Video", 30), ("Browsing", 10)]);
+        summary.Websites.Single().Category.ShouldBe("Video");
+    }
 }

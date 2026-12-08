@@ -41,6 +41,7 @@ docker run -d -p 127.0.0.1:8080:8080 -v onyx_data:/app/data -e ASPNETCORE_FORWAR
 | `Onyx__AllowRegistration` | `true` (default) or `false`. Off blocks new accounts (password and external login); existing users can still sign in. |
 | `Onyx__Operator` / `Onyx__ContactEmail` | Who runs the server (name and postal address, separated by commas) and where to send privacy requests. Shown in the privacy policy (web and apps), as GDPR requires. |
 | `Onyx__HostingLocation` | Where the server runs, e.g. `Austria`. Shown in the privacy policy. |
+| `Onyx__Admins__0`, `Onyx__Admins__1`, … | Email addresses of the accounts that create and manage events on the community page ([Community](Community.md#who-can-create-events)). |
 | `Onyx__EmailProvider` | The service that delivers emails, e.g. `SMTP2GO (Australia)`. Shown in the privacy policy when mail is configured. |
 | `KeyDirectory` | Where the signing and data-protection keys are kept (`/app/data` in the image). |
 | `Authentication__{Google,Microsoft,GitHub}__ClientId` / `__ClientSecret` | Optional external logins; each is enabled only when both values are set. |

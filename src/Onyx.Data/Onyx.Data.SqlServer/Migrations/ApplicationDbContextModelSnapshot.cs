@@ -296,6 +296,46 @@ namespace Onyx.Data.SqlServer.Migrations
                     b.ToTable("Categories");
                 });
 
+            modelBuilder.Entity("Onyx.Data.DataBaseSchema.TableEntities.CommunityEvent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateOnly>("EndsOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Rule")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<DateOnly>("StartsOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("CommunityEvents");
+                });
+
             modelBuilder.Entity("Onyx.Data.DataBaseSchema.TableEntities.Device", b =>
                 {
                     b.Property<int>("Id")
@@ -384,6 +424,34 @@ namespace Onyx.Data.SqlServer.Migrations
                         .IsUnique();
 
                     b.ToTable("EncryptedUsage");
+                });
+
+            modelBuilder.Entity("Onyx.Data.DataBaseSchema.TableEntities.EventParticipant", b =>
+                {
+                    b.Property<int>("EventId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("DaysMet")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("JoinedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("EventId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("EventParticipants");
                 });
 
             modelBuilder.Entity("Onyx.Data.DataBaseSchema.TableEntities.Friendship", b =>
@@ -512,6 +580,30 @@ namespace Onyx.Data.SqlServer.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("Integrations");
+                });
+
+            modelBuilder.Entity("Onyx.Data.DataBaseSchema.TableEntities.PublicProfile", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("BadgeCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Badges")
+                        .IsRequired()
+                        .HasMaxLength(32000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("BadgeCount");
+
+                    b.ToTable("PublicProfiles");
                 });
 
             modelBuilder.Entity("Onyx.Data.DataBaseSchema.TableEntities.RegisteredApp", b =>
@@ -809,6 +901,25 @@ namespace Onyx.Data.SqlServer.Migrations
                     b.Navigation("Device");
                 });
 
+            modelBuilder.Entity("Onyx.Data.DataBaseSchema.TableEntities.EventParticipant", b =>
+                {
+                    b.HasOne("Onyx.Data.DataBaseSchema.TableEntities.CommunityEvent", "Event")
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Onyx.Data.DataBaseSchema.Identity.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Event");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Onyx.Data.DataBaseSchema.TableEntities.Friendship", b =>
                 {
                     b.HasOne("Onyx.Data.DataBaseSchema.Identity.ApplicationUser", "Addressee")
@@ -863,6 +974,17 @@ namespace Onyx.Data.SqlServer.Migrations
                     b.HasOne("Onyx.Data.DataBaseSchema.Identity.ApplicationUser", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Onyx.Data.DataBaseSchema.TableEntities.PublicProfile", b =>
+                {
+                    b.HasOne("Onyx.Data.DataBaseSchema.Identity.ApplicationUser", "User")
+                        .WithOne()
+                        .HasForeignKey("Onyx.Data.DataBaseSchema.TableEntities.PublicProfile", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 

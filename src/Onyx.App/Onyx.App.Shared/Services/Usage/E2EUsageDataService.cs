@@ -41,15 +41,24 @@ public sealed class E2EUsageDataService(OnyxApiClient api, VaultService vault, A
             if (group?.Hidden == true)
                 continue;
             var entry = group?.Members.First(m => m.Tag == row.Tag);
+            var appCategory = group?.Category ?? entry?.Category;
             foreach (var part in row.Payload.Parts)
             {
                 var domain = part.Domain is { } d && !WebDomain.IsExcluded(d, excluded) ? d : null;
+                var website = settings.WebsiteOf(domain);
+                var websiteCategory = string.IsNullOrWhiteSpace(website?.Category) ? null : website.Category.Trim();
+                // A website in a hidden category is left out like an app in one.
+                if (websiteCategory is not null && settings.IsCategoryHidden(websiteCategory))
+                    continue;
                 result.Add(new UsageDto
                 {
                     // Apps without information yet (the device hasn't sent it) are shown by their identifier.
                     AppId = group?.Id ?? -Math.Abs(row.Tag.GetHashCode()),
                     AppName = group?.Name ?? row.Payload.AppIdentifier,
-                    Category = group?.Category ?? entry?.Category,
+                    AppIdentifier = row.Payload.AppIdentifier,
+                    Category = websiteCategory ?? appCategory,
+                    AppCategory = appCategory,
+                    WebsiteApp = string.IsNullOrWhiteSpace(website?.App) ? null : website.App.Trim(),
                     DeviceId = row.DeviceId,
                     DeviceName = deviceNames.GetValueOrDefault(row.DeviceId, "Removed device"),
                     Date = row.Hour,

@@ -61,6 +61,10 @@
             <div class="gate-card">
                 <MudText Typo="Typo.h5" Class="mb-2">Privacy policy</MudText>
                 <MudText Class="mb-3">
+                    @if (m_PolicyChanged)
+                    {
+                        <span>The privacy policy has changed since you last agreed to it. </span>
+                    }
                     Please read the <MudLink Href="/privacy" Target="_blank">privacy policy</MudLink> of this server.
                     Onyx records which apps you use and for how long, encrypted so that only your devices can read it.
                 </MudText>
@@ -87,6 +91,7 @@
     private string? m_Progress;
     private string? m_MigrationError;
     private bool m_NeedsConsent;
+    private bool m_PolicyChanged;
     private bool m_Consent;
     private bool m_Checked;
 
@@ -115,7 +120,9 @@
             try
             {
                 var profile = await ProfileService.GetAsync();
-                m_NeedsConsent = profile.PrivacyConsentAt is null;
+                // Also asked again once the policy has a new version.
+                m_PolicyChanged = profile.PrivacyConsentAt is not null && profile.PrivacyPolicyVersion != PrivacyPolicy.Version;
+                m_NeedsConsent = profile.PrivacyConsentAt is null || m_PolicyChanged;
             }
             catch (Exception)
             {

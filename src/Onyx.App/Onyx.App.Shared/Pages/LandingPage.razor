@@ -83,6 +83,21 @@
                 <MudButton Href="/privacy" Variant="Variant.Text" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward">Read the privacy policy</MudButton>
             </section>
 
+            <section id="research" class="landing-section">
+                <h2>What the research says</h2>
+                <p class="section-lead">Short articles on screen time, attention, sleep and habits, each with its sources.</p>
+                <div class="landing-articles">
+                    @foreach (var article in Onyx.App.Shared.Services.Learn.ArticleLibrary.All.Take(3))
+                    {
+                        <a class="landing-article" href="@($"learn/{article.Slug}")">
+                            <h3>@article.Title</h3>
+                            <p>@article.Summary</p>
+                        </a>
+                    }
+                </div>
+                <MudButton Href="/learn" Variant="Variant.Text" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward">All articles</MudButton>
+            </section>
+
             <section class="landing-section cta">
                 <h2>Know where your time goes</h2>
                 <p class="section-lead">Create an account, install Onyx on your devices, and see your first day tomorrow.</p>

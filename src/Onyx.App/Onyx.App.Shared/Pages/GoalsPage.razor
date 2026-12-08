@@ -9,6 +9,7 @@
 @inject ClientTimeZone ClientTimeZone
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
+@inject Onyx.App.Shared.Services.Community.CommunityService Community
 
 <PageTitle>Goals · Onyx</PageTitle>
 
@@ -79,10 +80,29 @@
             }
         </MudGrid>
     }
+
+    @if (m_Badges is { Count: > 0 })
+    {
+        <MudPaper Class="pa-4 mt-6" Elevation="0" Outlined="true">
+            <div class="d-flex align-center flex-wrap gap-2 mb-3">
+                <MudText Typo="Typo.h6">Badges</MudText>
+                <MudSpacer/>
+                <MudLink Href="/community" Typo="Typo.body2">All badges and events</MudLink>
+            </div>
+            <div class="badge-grid">
+                @foreach (var badge in m_Badges.Take(6))
+                {
+                    <Onyx.App.Shared.Components.Community.BadgeView
+                        Definition="Onyx.App.Shared.Services.Community.BadgeCatalog.Get(badge.Id, badge.Title)" Earned="badge.EarnedOn"/>
+                }
+            </div>
+        </MudPaper>
+    }
 </MudContainer>
 
 @code {
     private List<GoalProgress>? m_Progress;
+    private IReadOnlyList<EarnedBadge>? m_Badges;
     private TimeZoneInfo m_Zone = TimeZoneInfo.Local;
     private DateOnly m_Today;
 
@@ -93,6 +113,32 @@
         m_Zone = await ClientTimeZone.GetAsync();
         m_Today = await ClientTimeZone.TodayAsync();
         await LoadAsync();
+        await LoadBadgesAsync();
+    }
+
+    /// <summary>Works out new badges after the goals are shown; the server may not have the community page.</summary>
+    private async Task LoadBadgesAsync()
+    {
+        try
+        {
+            var state = await Community.RefreshAsync(m_Zone, m_Today);
+            m_Badges = state.Badges;
+            foreach (var badge in state.NewBadges)
+                Snackbar.Add($"New badge: {Onyx.App.Shared.Services.Community.BadgeCatalog.Get(badge.Id, badge.Title).Title}", Severity.Success);
+        }
+        catch (Exception)
+        {
+            try
+            {
+                m_Badges = (await Goals.GetSettingsAsync()).Badges.OrderByDescending(b => b.EarnedOn).ToList();
+            }
+            catch (Exception)
+            {
+                m_Badges = null;
+            }
+        }
+
+        StateHasChanged();
     }
 
     private async Task LoadAsync()

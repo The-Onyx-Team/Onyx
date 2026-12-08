@@ -1,0 +1,350 @@
+@page "/community"
+@using System.Net
+@using Onyx.App.Shared.Components.Community
+@using Onyx.App.Shared.Services.Community
+@using Onyx.App.Shared.Services.Dashboard
+@using Onyx.Data.ApiSchema
+@layout AppLayout
+@attribute [Authorize]
+@inject CommunityService Community
+@inject ClientTimeZone ClientTimeZone
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Community · Onyx</PageTitle>
+
+@* Badges, events and the leaderboard of everyone signed in to this server. Only what users chose to show is here;
+   their usage stays encrypted. *@
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-4">
+    <div class="mb-4">
+        <MudText Typo="Typo.h5">Community</MudText>
+        <MudText Typo="Typo.body2" Class="text-muted">
+            Badges and challenges of the people on this server. Your usage stays encrypted: others only see the badges
+            you choose to show, and how many people are doing well in an event.
+            <MudLink Href="/learn" Typo="Typo.body2">What the research says</MudLink>
+        </MudText>
+    </div>
+
+    @if (m_Unavailable)
+    {
+        <div class="empty-state">
+            <MudIcon Icon="@Icons.Material.Outlined.Groups" Size="Size.Large"/>
+            <MudText Typo="Typo.h6" Class="mt-2">Not on this server yet</MudText>
+            <MudText>This server runs an older version of Onyx without the community page.</MudText>
+        </div>
+    }
+    else if (m_State is null)
+    {
+        <MudProgressLinear Indeterminate="true"/>
+    }
+    else
+    {
+        var c = m_State.Community;
+        <div class="community-stats mb-4">
+            <div><span class="stat-number">@c.Members</span><span class="text-muted">members</span></div>
+            <div><span class="stat-number">@c.PublicProfiles</span><span class="text-muted">show their badges</span></div>
+            <div><span class="stat-number">@c.BadgesShown</span><span class="text-muted">badges shown</span></div>
+            <div><span class="stat-number">@c.Events.Count(e => Running(e))</span><span class="text-muted">events running</span></div>
+        </div>
+
+        <MudGrid Spacing="3">
+            <MudItem xs="12" md="7">
+                <MudPaper Class="pa-4" Elevation="0" Outlined="true" Style="height: 100%">
+                    <div class="d-flex align-center flex-wrap gap-2 mb-1">
+                        <MudText Typo="Typo.h6">Your badges</MudText>
+                        <MudSpacer/>
+                        <MudText Typo="Typo.body2" Class="text-muted">@m_State.Badges.Count of @(BadgeCatalog.All.Count + EventBadges) earned</MudText>
+                    </div>
+                    <MudSwitch T="bool" Value="m_State.ShowBadges" ValueChanged="SetShowBadgesAsync" Color="Color.Primary"
+                               Disabled="m_Saving" Label="Show my badges on the community page"/>
+                    <MudText Typo="Typo.body2" Class="text-muted mb-3">
+                        @if (m_State.ShowBadges)
+                        {
+                            <span>Everyone signed in to this server sees your user name, your badges and when you earned them@(c.MyRank is { } rank ? $" (you are #{rank})" : "").</span>
+                        }
+                        else
+                        {
+                            <span>Off: your badges stay in your encrypted settings, and nobody else sees them.</span>
+                        }
+                    </MudText>
+                    <div class="badge-grid">
+                        @foreach (var badge in m_State.Badges)
+                        {
+                            <BadgeView Definition="BadgeCatalog.Get(badge.Id, badge.Title)" Earned="badge.EarnedOn"/>
+                        }
+                        @foreach (var badge in BadgeCatalog.All.Where(b => m_State.Badges.All(e => e.Id != b.Id)))
+                        {
+                            <BadgeView Definition="badge"/>
+                        }
+                    </div>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" md="5">
+                <MudPaper Class="pa-4" Elevation="0" Outlined="true" Style="height: 100%">
+                    <MudText Typo="Typo.h6" Class="mb-2">Leaderboard</MudText>
+                    @if (c.Leaderboard.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="text-muted">
+                            Nobody shows their badges yet. Turn on "Show my badges" to be the first.
+                        </MudText>
+                    }
+                    else
+                    {
+                        <ol class="leaderboard">
+                            @foreach (var entry in c.Leaderboard)
+                            {
+                                <li class="@(entry.IsMe ? "leaderboard-me" : "")">
+                                    <span class="leaderboard-rank">@entry.Rank</span>
+                                    <div class="leaderboard-name">
+                                        <div>@entry.UserName@(entry.IsMe ? " (you)" : "")</div>
+                                        <div class="leaderboard-badges">
+                                            @foreach (var badge in entry.Badges.OrderByDescending(b => b.EarnedOn).Take(8))
+                                            {
+                                                <BadgeView Definition="BadgeCatalog.Get(badge.Id, badge.Title)" Earned="badge.EarnedOn" Compact="true"/>
+                                            }
+                                        </div>
+                                    </div>
+                                    <span class="leaderboard-count">@entry.BadgeCount</span>
+                                </li>
+                            }
+                        </ol>
+                    }
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12">
+                <div class="d-flex align-center flex-wrap gap-2 mt-2 mb-2">
+                    <div>
+                        <MudText Typo="Typo.h6">Events</MudText>
+                        <MudText Typo="Typo.body2" Class="text-muted">
+                            Challenges for everyone on this server. Your devices check your data and report only
+                            whether you are still on track; finishing one earns its badge.
+                        </MudText>
+                    </div>
+                    <MudSpacer/>
+                    @if (c.IsAdmin)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                                   OnClick="() => EditEventAsync(null)">New event</MudButton>
+                    }
+                </div>
+                @if (c.Events.Count == 0)
+                {
+                    <div class="empty-state">
+                        <MudIcon Icon="@Icons.Material.Outlined.EmojiEvents" Size="Size.Large"/>
+                        <MudText Typo="Typo.h6" Class="mt-2">No events yet</MudText>
+                        <MudText>@(c.IsAdmin ? "Create the first one, for example a month without TikTok." : "The admins of this server haven't started one yet.")</MudText>
+                    </div>
+                }
+                else
+                {
+                    <MudGrid Spacing="3">
+                        @foreach (var e in c.Events)
+                        {
+                            var progress = m_State.Events.GetValueOrDefault(e.Id);
+                            <MudItem xs="12" md="6">
+                                <MudPaper Class="pa-4 event-card" Elevation="0" Outlined="true">
+                                    <div class="d-flex align-start gap-2">
+                                        <div style="flex: 1; min-width: 0">
+                                            <MudText Typo="Typo.subtitle1" Style="font-weight: 600">@e.Title</MudText>
+                                            <MudText Typo="Typo.body2" Class="text-muted">
+                                                @e.StartsOn.ToString("d MMM") – @e.EndsOn.ToString("d MMM yyyy") · @When(e)
+                                            </MudText>
+                                        </div>
+                                        @if (progress is not null)
+                                        {
+                                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="StatusColor(progress.Status)">
+                                                @StatusText(progress.Status)
+                                            </MudChip>
+                                        }
+                                        @if (c.IsAdmin)
+                                        {
+                                            <MudMenu Icon="@Icons.Material.Filled.MoreVert" Dense="true" Size="Size.Small" aria-label="More">
+                                                <MudMenuItem OnClick="() => EditEventAsync(e)">Edit</MudMenuItem>
+                                                <MudMenuItem OnClick="() => DeleteEventAsync(e)">Delete</MudMenuItem>
+                                            </MudMenu>
+                                        }
+                                    </div>
+                                    <MudText Typo="Typo.body2" Class="mt-2"><b>@EventEvaluator.Describe(e.Rule)</b></MudText>
+                                    @if (!string.IsNullOrWhiteSpace(e.Description))
+                                    {
+                                        <MudText Typo="Typo.body2" Class="mt-1 event-description">@e.Description</MudText>
+                                    }
+
+                                    @if (progress is not null && progress.Days.Count > 0)
+                                    {
+                                        <div class="event-days mt-3" aria-label="Your days">
+                                            @foreach (var day in progress.Days)
+                                            {
+                                                <span class="event-day @(day.Met ? day.Over ? "met" : "today" : "missed")"
+                                                      title="@($"{day.Day:ddd d MMM}: {UsageSummary.Format(day.Time)}")"></span>
+                                            }
+                                        </div>
+                                        <MudText Typo="Typo.body2" Class="text-muted mt-1">
+                                            @progress.DaysMet of @progress.TotalDays days done
+                                            @if (Running(e))
+                                            {
+                                                <span> · today @UsageSummary.Format(progress.Today)@(progress.Limit > TimeSpan.Zero ? $" of {UsageSummary.Format(progress.Limit)}" : "")</span>
+                                            }
+                                        </MudText>
+                                    }
+
+                                    <div class="d-flex align-center flex-wrap gap-2 mt-3">
+                                        <MudText Typo="Typo.body2" Class="text-muted">
+                                            @Participants(e)
+                                        </MudText>
+                                        <MudSpacer/>
+                                        @if (e.Mine is null && e.EndsOn >= m_Today)
+                                        {
+                                            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                                                       Disabled="m_Saving" OnClick="() => JoinAsync(e)">Join</MudButton>
+                                        }
+                                        else if (e.Mine is not null && e.EndsOn >= m_Today)
+                                        {
+                                            <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="m_Saving"
+                                                       OnClick="() => LeaveAsync(e)">Leave</MudButton>
+                                        }
+                                    </div>
+                                </MudPaper>
+                            </MudItem>
+                        }
+                    </MudGrid>
+                }
+            </MudItem>
+        </MudGrid>
+    }
+</MudContainer>
+
+@code {
+    private CommunityState? m_State;
+    private bool m_Unavailable;
+    private bool m_Saving;
+    private TimeZoneInfo m_Zone = TimeZoneInfo.Local;
+    private DateOnly m_Today;
+
+    private int EventBadges => m_State?.Badges.Count(b => Badges.EventOf(b.Id) is not null) ?? 0;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        m_Zone = await ClientTimeZone.GetAsync();
+        m_Today = await ClientTimeZone.TodayAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            m_State = await Community.RefreshAsync(m_Zone, m_Today);
+            foreach (var badge in m_State.NewBadges)
+                Snackbar.Add($"New badge: {BadgeCatalog.Get(badge.Id, badge.Title).Title}", Severity.Success);
+        }
+        catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
+        {
+            m_Unavailable = true;
+        }
+        catch (Exception e)
+        {
+            Snackbar.Add($"Could not load the community page: {e.Message}", Severity.Error);
+        }
+
+        StateHasChanged();
+    }
+
+    private bool Running(CommunityEventDto e) => e.StartsOn <= m_Today && e.EndsOn >= m_Today;
+
+    private string When(CommunityEventDto e)
+    {
+        if (e.StartsOn > m_Today)
+        {
+            var days = e.StartsOn.DayNumber - m_Today.DayNumber;
+            return days == 1 ? "starts tomorrow" : $"starts in {days} days";
+        }
+
+        if (e.EndsOn < m_Today)
+            return "over";
+        var left = e.EndsOn.DayNumber - m_Today.DayNumber + 1;
+        return left == 1 ? "last day" : $"{left} days left";
+    }
+
+    private static string Participants(CommunityEventDto e)
+    {
+        if (e.Participants == 0)
+            return "Nobody has joined yet";
+        var parts = new List<string> { e.Participants == 1 ? "1 taking part" : $"{e.Participants} taking part" };
+        if (e.Completed > 0)
+            parts.Add($"{e.Completed} completed");
+        else if (e.OnTrack > 0)
+            parts.Add($"{e.OnTrack} on track");
+        return string.Join(" · ", parts);
+    }
+
+    private static string StatusText(EventStatus status) => status switch
+    {
+        EventStatus.OnTrack => "on track",
+        EventStatus.Failed => "missed",
+        EventStatus.Completed => "completed",
+        _ => "joined"
+    };
+
+    private static Color StatusColor(EventStatus status) => status switch
+    {
+        EventStatus.Failed => Color.Warning,
+        EventStatus.Completed or EventStatus.OnTrack => Color.Success,
+        _ => Color.Default
+    };
+
+    private async Task SetShowBadgesAsync(bool show)
+    {
+        m_Saving = true;
+        var error = await Community.SetShowBadgesAsync(show);
+        m_Saving = false;
+        if (error is not null)
+            Snackbar.Add(error, Severity.Error);
+        await LoadAsync();
+    }
+
+    private async Task JoinAsync(CommunityEventDto e)
+    {
+        await RunAsync(() => Community.JoinAsync(e.Id));
+    }
+
+    private async Task LeaveAsync(CommunityEventDto e)
+    {
+        if (await DialogService.ShowMessageBox("Leave event", $"Leave \"{e.Title}\"? You can join again while it runs.",
+                yesText: "Leave", cancelText: "Cancel") != true)
+            return;
+        await RunAsync(() => Community.LeaveAsync(e.Id));
+    }
+
+    private async Task EditEventAsync(CommunityEventDto? e)
+    {
+        var parameters = new DialogParameters<EventDialog> { { d => d.Event, e }, { d => d.Today, m_Today } };
+        var dialog = await DialogService.ShowAsync<EventDialog>(e is null ? "New event" : "Edit event", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        if (await dialog.Result is { Canceled: false })
+            await LoadAsync();
+    }
+
+    private async Task DeleteEventAsync(CommunityEventDto e)
+    {
+        if (await DialogService.ShowMessageBox("Delete event",
+                $"Delete \"{e.Title}\" for everyone? Badges already earned stay.", yesText: "Delete", cancelText: "Cancel") != true)
+            return;
+        await RunAsync(() => Community.DeleteEventAsync(e.Id));
+    }
+
+    private async Task RunAsync(Func<Task<string?>> action)
+    {
+        m_Saving = true;
+        var error = await action();
+        m_Saving = false;
+        if (error is not null)
+            Snackbar.Add(error, Severity.Error);
+        await LoadAsync();
+    }
+}

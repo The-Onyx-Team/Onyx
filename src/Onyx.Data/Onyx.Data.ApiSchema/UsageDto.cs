@@ -5,7 +5,21 @@ public class UsageDto
 {
     public int AppId { get; set; }
     public required string AppName { get; set; }
+
+    /// <summary>What the collector reported, e.g. <c>android:com.whatsapp</c>; null for data built elsewhere.</summary>
+    public string? AppIdentifier { get; set; }
+
+    /// <summary>The category this time counts in: the app's, or for a website the user gave a category, the
+    /// website's.</summary>
     public string? Category { get; set; }
+
+    /// <summary>The app's own category, also on rows of websites that have one of their own. Null: same as
+    /// <see cref="Category"/>.</summary>
+    public string? AppCategory { get; set; }
+
+    /// <summary>For a website the user linked to an app (youtube.com to YouTube): that app's name. Goals for the
+    /// app count this time too.</summary>
+    public string? WebsiteApp { get; set; }
     public TimeSpan TimeSpan { get; set; }
 
     /// <summary>Start of the hourly bucket (UTC).</summary>

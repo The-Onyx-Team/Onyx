@@ -60,16 +60,16 @@ public sealed class PersonalDataService(
         document.Section("About this report",
                 "This report lists everything the Onyx server stores about you (right of access, Art. 15 GDPR). " +
                 "Your usage data, app names, settings and goals are end-to-end encrypted: the server stores them " +
-                "but cannot read them. This report was put together on your device, which holds the key. The " +
-                "accompanying JSON file contains the same data in a machine-readable form (data portability, " +
-                "Art. 20 GDPR).")
+                "but cannot read them. This report was put together on your device, which holds the key. Each " +
+                "section says whether the server can read what it lists. The accompanying JSON file contains the " +
+                "same data in a machine-readable form (data portability, Art. 20 GDPR).")
             .Values(
                 ("Operator of this server", info?.Operator),
                 ("Privacy contact", info?.ContactEmail),
                 ("Server location", info?.HostingLocation));
 
-        document.Section("Account", "Stored in plain text, because the server needs it to sign you in, send emails " +
-                                    "and let friends find you.")
+        document.Section("Account", "Readable by the server: it needs this to sign you in, send emails and let " +
+                                    "friends find you. Your password is stored only as a hash.")
             .Values(
                 ("User id", account.UserId),
                 ("User name", account.UserName),
@@ -80,27 +80,46 @@ public sealed class PersonalDataService(
                     account.PrivacyConsentAt is null ? "not recorded" : $"{Local(account.PrivacyConsentAt)}, version {account.PrivacyPolicyVersion}"),
                 ("External logins", account.ExternalLogins.Count == 0 ? "none" : string.Join(", ", account.ExternalLogins)));
 
-        document.Section("Profile", "End-to-end encrypted. Your real name and a small version of your picture are " +
-                                    "also sent, encrypted, to the friends you share your numbers with.")
+        document.Section("Profile", "End-to-end encrypted: the server can't read it. Your real name and a small " +
+                                    "version of your picture are also sent, encrypted, to the friends you share your " +
+                                    "numbers with.")
             .Values(
                 ("Real name", profile.DisplayName),
                 ("Phone number", profile.PhoneNumber ?? account.PhoneNumber),
                 ("Profile picture", profile.Avatar is not null || account.HasAvatar ? "yes" : "no"));
 
-        document.Section("Encryption")
+        var vaultInfo = account.Vault;
+        document.Section("Encryption", "How your data is protected, and what the server stores for it.")
             .Values(
-                ("Set up", Local(account.EncryptionSetUpAt)),
+                ("Turned on", Local(account.EncryptionSetUpAt)),
+                ("Encryption", "AES-256-GCM, on your devices; each record is bound to your account, device, app " +
+                               "and hour, so the server can't move or replay it unnoticed"),
+                ("Your key", "256 bits, created on your device; the server has it only encrypted with your passphrase"),
+                ("Key from your passphrase", vaultInfo is null
+                    ? "–"
+                    : $"PBKDF2-HMAC-SHA256, {vaultInfo.Iterations.ToString("N0", CultureInfo.InvariantCulture)} rounds, random salt"),
+                ("Apps on the server", "identified by keyed hashes (HMAC-SHA256), which don't reveal the app"),
+                ("Key for friends and watches", "ECDH P-256; the private key is stored encrypted with your key"),
+                ("Encrypted settings", vaultInfo is null
+                    ? "–"
+                    : $"{Size(vaultInfo.SettingsBytes)}, saved {vaultInfo.SettingsVersion} time(s), last {Local(vaultInfo.UpdatedAt)}"),
+                ("Encrypted profile", vaultInfo?.HasProfile == true ? "yes" : "no"),
                 ("Encrypted usage rows", account.EncryptedUsageRows.ToString(CultureInfo.InvariantCulture)),
                 ("Encrypted apps", account.EncryptedApps.ToString(CultureInfo.InvariantCulture)))
-            .Paragraph("Also stored: a salt and your key encrypted with your passphrase, and a public key that lets " +
-                       "friends encrypt what they share with you. Not stored: your passphrase, your recovery key.");
+            .Paragraph("Not stored on the server: your passphrase, your recovery key, or your key in readable form. " +
+                       "Your devices keep the key in the system's secure storage (apps), in the browser's session " +
+                       "storage (or its local storage with \"stay unlocked\"), or in a file only you can read (Linux " +
+                       "agent).")
+            .Paragraph("What the server can still see: your account, your devices, at which hours data was uploaded " +
+                       "and how many apps were used in each (not which ones or for how long), the size of what is " +
+                       "stored, who your friends and groups are, and when your integrations published and were read.");
 
-        document.Section("Devices", "Device names and platforms are stored in plain text, with the time of the last upload.")
+        document.Section("Devices", "Readable by the server: device names and platforms, with the time of the last upload.")
             .Table(["Device", "Platform", "Last upload"],
                 account.Devices.Select(d => new[] { d.Name, d.Platform ?? "–", Local(d.LastSeen) }));
 
         var parts = rows.SelectMany(r => r.Payload.Parts.Select(p => (Row: r, Part: p))).ToList();
-        var usageSection = document.Section("Usage");
+        var usageSection = document.Section("Usage", "End-to-end encrypted: the server can't read it.");
         if (parts.Count == 0)
         {
             usageSection.Paragraph("No usage has been recorded.");
@@ -132,7 +151,8 @@ public sealed class PersonalDataService(
         }
 
         var timeByTag = parts.GroupBy(p => p.Row.Tag).ToDictionary(g => g.Key, g => g.Sum(p => p.Part.Seconds));
-        document.Section("Apps", "Names, categories and icons as your devices reported them, and your own changes.")
+        document.Section("Apps", "End-to-end encrypted: names, categories and icons as your devices reported them, " +
+                                 "and your own changes.")
             .Table(["App", "Category", "Platform", "Identifier", "Time"], groups
                 .SelectMany(g => g.Members.Select(m => (Group: g, Member: m)))
                 .OrderByDescending(x => timeByTag.GetValueOrDefault(x.Member.Tag))
@@ -146,18 +166,38 @@ public sealed class PersonalDataService(
                 }), 4);
 
         var websites = parts.Where(p => p.Part.Domain is not null).ToList();
-        var websiteSection = document.Section("Websites");
+        var websiteSection = document.Section("Websites", "End-to-end encrypted: the server can't read them.");
         if (websites.Count == 0)
             websiteSection.Paragraph("No websites have been recorded.");
         else
-            websiteSection.Table(["Website", "Time"], websites
+            websiteSection.Table(["Website", "Category", "Belongs to app", "Time", "Visits"], websites
                 .GroupBy(p => p.Part.Domain!)
                 .OrderByDescending(g => g.Sum(p => p.Part.Seconds))
-                .Select(g => new[] { g.Key, Hours(g.Sum(p => p.Part.Seconds)) }), 1);
+                .Select(g => new[]
+                {
+                    g.Key, settings.WebsiteOf(g.Key)?.Category ?? "–", settings.WebsiteOf(g.Key)?.App ?? "–",
+                    Hours(g.Sum(p => p.Part.Seconds)), g.Sum(p => p.Part.Opens).ToString(CultureInfo.InvariantCulture)
+                }), 3, 4);
 
-        document.Section("Settings")
+        document.Section("Settings", "End-to-end encrypted: the server can't read them.")
             .Values(
-                ("Categories", string.Join(", ", settings.Categories.Select(c => c.Name))),
+                ("Categories", string.Join(", ", settings.Categories.Select(c => c.Hidden ? $"{c.Name} (hidden)" : c.Name))),
+                ("Websites with settings", settings.Websites.Count == 0
+                    ? "none"
+                    : string.Join(", ", settings.Websites.OrderBy(w => w.Key).Select(w =>
+                        $"{w.Key} ({string.Join(", ", new[] { w.Value.Category, w.Value.App is { } app ? $"app {app}" : null }.OfType<string>())})"))),
+                ("Reminders", settings.Reminders.Count == 0
+                    ? "none"
+                    : $"{settings.Reminders.Count(r => r.Enabled)} of {settings.Reminders.Count} on"),
+                ("Focus mode", settings.Focus.Schedules.Count == 0 && settings.Focus.Until is null
+                    ? "not set up"
+                    : $"{settings.Focus.Schedules.Count} schedule(s){(settings.Focus.Block ? ", blocks apps" : "")}"),
+                ("Stay in control", settings.Control.Enabled
+                    ? $"on, {settings.Control.Questions.Count} own question(s)"
+                    : "off"),
+                ("Saved reports", settings.CustomReports.Count == 0
+                    ? "none"
+                    : string.Join(", ", settings.CustomReports.Select(r => r.Title))),
                 ("Excluded websites", settings.ExcludedDomains.Count == 0 ? "none" : string.Join(", ", settings.ExcludedDomains)),
                 ("Integrations", settings.Integrations.Count == 0
                     ? "none"
@@ -172,9 +212,43 @@ public sealed class PersonalDataService(
             .Table(["Goal", "Since"], settings.Goals.Select(g => new[]
                 { GoalEvaluator.Title(g, devices), g.Since.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) }));
 
+        var integrationNames = settings.Integrations.ToDictionary(i => i.Id, i => i.Name);
+        var integrationSection = document.Section("Integrations",
+            "Readable by the server: when each key was created, last published and last read, and the size of its " +
+            "data. The numbers themselves are encrypted for the key; the server keeps only a hash of its access token.");
+        if (account.Integrations is not { Count: > 0 } integrations)
+            integrationSection.Paragraph("You have no integrations.");
+        else
+            integrationSection.Table(["Integration", "Created", "Last published", "Last read", "Size"], integrations.Select(i => new[]
+            {
+                integrationNames.GetValueOrDefault(i.Id, i.Id), Local(i.CreatedAt), Local(i.DataUpdatedAt), Local(i.LastUsedAt),
+                Size(i.DataBytes)
+            }), 4);
+
+        var badgesSection = document.Section("Badges and community page",
+            "Your badges are kept end-to-end encrypted in your settings. If you show them on the community page, the " +
+            "server stores them readable, with your user name, so that others can see them. For events you join, it " +
+            "stores the result your devices worked out.");
+        badgesSection.Values(("Shown on the community page", account.Community?.Badges is { } shown
+            ? $"yes, {shown.Count} badge(s), last updated {Local(account.Community.BadgesUpdatedAt)}"
+            : "no"));
+        badgesSection.Table(["Badge", "Earned"], settings.Badges.OrderBy(b => b.EarnedOn).Select(b => new[]
+        {
+            Community.BadgeCatalog.Get(b.Id, b.Title).Title, b.EarnedOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+        }));
+        if (account.Community?.Events is { Count: > 0 } events)
+            badgesSection.Table(["Event", "Dates", "Joined", "Status", "Days kept"], events.Select(e => new[]
+            {
+                e.Title,
+                $"{e.StartsOn:yyyy-MM-dd} to {e.EndsOn:yyyy-MM-dd}",
+                Local(e.JoinedAt),
+                e.Status.ToString(),
+                e.DaysMet.ToString(CultureInfo.InvariantCulture)
+            }), 4);
+
         document.Section("Friends and groups",
-                $"You have sent numbers {account.SharesSent} time(s) and received {account.SharesReceived}; they are " +
-                "encrypted for each recipient.")
+                $"Readable by the server: who your friends and groups are. You have sent numbers {account.SharesSent} " +
+                $"time(s) and received {account.SharesReceived}; the numbers are encrypted for each recipient.")
             .Table(["Friend", "Status", "Since"], account.Friends.Select(f => new[]
             {
                 f.UserName, f.Accepted ? "friends" : f.Incoming ? "asked you" : "you asked", Local(f.Since)
@@ -215,4 +289,8 @@ public sealed class PersonalDataService(
 
         return new PersonalDataExport(document, json);
     }
+
+    private static string Size(int bytes) => bytes < 1024
+        ? $"{bytes} bytes"
+        : $"{(bytes / 1024.0).ToString("0.#", CultureInfo.InvariantCulture)} KB";
 }

@@ -34,5 +34,10 @@
     <ProjectReference Include="..\..\Onyx.Collector\Onyx.Collector.Core\Onyx.Collector.Core.csproj" />
   </ItemGroup>
 
+  <!-- Articles on the research behind Onyx (Services/Learn/ArticleLibrary). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Content\Articles\*.md" LogicalName="Onyx.App.Shared.Content.Articles.%(Filename)%(Extension)" />
+  </ItemGroup>
+
 
 </Project>

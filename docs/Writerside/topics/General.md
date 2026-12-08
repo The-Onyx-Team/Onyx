@@ -1,7 +1,7 @@
 # Onyx
 
 Onyx shows which apps you use on your phone and computers, for how long and how often, in one dashboard, with goals,
-streaks, reminders, focus mode, weekly and custom reports, and friends to compare with. Everything it records is end-to-end encrypted: the server
+streaks, badges, reminders, focus mode, weekly and custom reports, friends to compare with and events to take part in. Everything it records is end-to-end encrypted: the server
 stores it but can't read it. Onyx is open source (AGPL-3.0) and runs on your own server.
 
 The current version is **0.0**; the About page of every app shows its version and the server's
@@ -17,6 +17,7 @@ The current version is **0.0**; the About page of every app shows its version an
 | [Focus, Reminders and Reports](Focus-and-Reports.md) | Focus mode, break reminders and daily limits, weekly and custom reports |
 | [iPhone and iPad](iOS.md) | Installing the dashboard on the home screen (no recording on iOS) |
 | [Integrations](Integrations.md) | Letting n8n, scripts or AI assistants read your numbers with a key of their own |
+| [Community, Badges and Events](Community.md) | Badges, the leaderboard, events for everyone on a server, research articles |
 | [Websites](Websites.md) | Recording which websites you use (browser extension, Windows and Linux) |
 | [End-to-End Encryption](Encryption.md) | What is encrypted, keys and passphrase, recovery key, upgrading |
 
