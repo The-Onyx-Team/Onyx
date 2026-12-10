@@ -22,6 +22,17 @@ distracting apps** to have them blocked instead while focus mode is on:
 Onyx itself, the home screen, settings and the phone app are never blocked. An app that is already open when a
 scheduled focus time begins is blocked the next time it comes to the front.
 
+### Pausing
+
+While focus mode is on, the Focus page offers **Pause** for 5, 15, 30 or 60 minutes, or until the current focus time
+ends ("Until 12:00", which skips it). The pause applies to all your devices and never runs past the end of the
+current focus time, so the next scheduled one starts as usual. **Resume now** ends it early, and starting focus mode
+by hand ends it too.
+
+Changes made in the app take effect on the same device at once. Other devices pick them up within about a minute.
+Before an Android phone blocks an app, it checks with the server if its settings are more than half a minute old, so
+a phone doesn't block an app after focus mode was paused or ended elsewhere.
+
 ## Reminders
 
 | Kind | When it notifies |

@@ -37,9 +37,38 @@
                         <MudSpacer/>
                         <MudChip T="string" Size="Size.Small" Color="@(m_ActiveUntil is not null ? Color.Primary : Color.Default)"
                                  Variant="@(m_ActiveUntil is not null ? Variant.Filled : Variant.Outlined)">
-                            @(m_ActiveUntil is { } until ? $"on until {Local(until):HH:mm}" : "off")
+                            @(m_ActiveUntil is { } until ? $"on until {Local(until):HH:mm}"
+                                : m_PausedUntil is { } paused ? $"paused until {Local(paused):HH:mm}" : "off")
                         </MudChip>
                     </div>
+
+                    @if (m_ActiveUntil is { } activeUntil)
+                    {
+                        <div class="d-flex flex-wrap align-center gap-2 mb-3">
+                            <MudText Typo="Typo.body2" Class="text-muted">Pause on all devices:</MudText>
+                            @foreach (var minutes in s_Pauses.Where(m => Focus.Now.AddMinutes(m) < activeUntil))
+                            {
+                                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Disabled="m_Busy"
+                                           StartIcon="@Icons.Material.Filled.Pause" OnClick="() => PauseAsync(TimeSpan.FromMinutes(minutes))">
+                                    @ReminderLabel(minutes)
+                                </MudButton>
+                            }
+                            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Disabled="m_Busy"
+                                       StartIcon="@Icons.Material.Filled.SkipNext" OnClick="() => PauseAsync(activeUntil - Focus.Now)">
+                                Until @Local(activeUntil).ToString("HH:mm")
+                            </MudButton>
+                        </div>
+                    }
+                    else if (m_PausedUntil is not null)
+                    {
+                        <div class="d-flex flex-wrap align-center gap-2 mb-3">
+                            <MudText Typo="Typo.body2" Class="text-muted">
+                                Focus mode is paused; it comes back on by itself if a focus time is still running then.
+                            </MudText>
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="m_Busy"
+                                       StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="ResumeAsync">Resume now</MudButton>
+                        </div>
+                    }
 
                     <div class="d-flex flex-wrap gap-2 mb-4">
                         @foreach (var minutes in s_Durations)
@@ -161,6 +190,7 @@
 
 @code {
     private static readonly int[] s_Durations = [25, 60, 120, 240];
+    private static readonly int[] s_Pauses = [5, 15, 30, 60];
     private static readonly DayOfWeek[] s_Week =
         [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday];
 
@@ -168,6 +198,8 @@
     private FocusChoices? m_Choices;
     private TimeZoneInfo m_Zone = TimeZoneInfo.Local;
     private DateTimeOffset? m_ActiveUntil;
+    /// <summary>Set while a pause holds back focus mode that is planned now.</summary>
+    private DateTimeOffset? m_PausedUntil;
     private AppSelection m_Distracting = new();
     private List<int> m_Devices = [];
     private List<FocusSchedule> m_Schedules = [];
@@ -191,6 +223,7 @@
             m_Choices ??= await Focus.GetChoicesAsync();
             var focus = m_Settings.Focus;
             m_ActiveUntil = focus.ActiveUntil(Focus.Now, m_Zone);
+            m_PausedUntil = focus.IsPaused(Focus.Now) && focus.PlannedUntil(Focus.Now, m_Zone) is not null ? focus.PausedUntil : null;
             if (!m_Changed)
             {
                 m_Distracting = new AppSelection { Apps = [..focus.Distracting.Apps], Categories = [..focus.Distracting.Categories] };
@@ -265,6 +298,11 @@
     }, $"Focus mode is on for {ReminderLabel(minutes)} on all your devices.");
 
     private Task StopAsync() => RunAsync(Focus.StopAsync, "Focus mode is off.");
+
+    private Task PauseAsync(TimeSpan length) =>
+        RunAsync(() => Focus.PauseAsync(length, m_Zone), "Focus mode is paused on all your devices.");
+
+    private Task ResumeAsync() => RunAsync(Focus.ResumeAsync, "Focus mode is on again.");
 
     private Task SaveFocusAsync() => RunAsync(async () =>
     {

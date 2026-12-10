@@ -18,7 +18,7 @@ public class AppVersionTest
     [Fact]
     public void Builds_CarryTheVersionFromDirectoryBuildProps()
     {
-        AppVersion.Current.Number.ShouldBe("0.0");
-        AppVersion.Of(typeof(Onyx.App.Web.Services.ServerInfo).Assembly).Number.ShouldBe("0.0");
+        AppVersion.Current.Number.ShouldBe("0.1");
+        AppVersion.Of(typeof(Onyx.App.Web.Services.ServerInfo).Assembly).Number.ShouldBe("0.1");
     }
 }

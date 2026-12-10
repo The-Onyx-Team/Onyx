@@ -352,9 +352,29 @@ public sealed class FocusSettings
     [JsonPropertyName("block"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Block { get; set; }
 
+    /// <summary>Paused by hand: focus mode (scheduled or started by hand) is off until this time, then on again if
+    /// it is still planned. Starting focus mode by hand ends the pause.</summary>
+    [JsonPropertyName("pausedUntil"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? PausedUntil { get; set; }
+
     /// <summary>Whether focus mode is on at <paramref name="now"/>, with schedules in <paramref name="zone"/>.</summary>
-    /// <returns>Until when it stays on, or null if it is off.</returns>
-    public DateTimeOffset? ActiveUntil(DateTimeOffset now, TimeZoneInfo zone)
+    /// <returns>Until when it stays on, or null if it is off (also while it is paused).</returns>
+    public DateTimeOffset? ActiveUntil(DateTimeOffset now, TimeZoneInfo zone) =>
+        IsPaused(now) ? null : PlannedUntil(now, zone);
+
+    public bool IsPaused(DateTimeOffset now) => PausedUntil > now;
+
+    /// <summary>Pauses focus mode for <paramref name="length"/>, but not past the end of what is planned now, so a
+    /// pause never swallows the next focus time.</summary>
+    public void Pause(DateTimeOffset now, TimeSpan length, TimeZoneInfo zone)
+    {
+        var end = now + length;
+        PausedUntil = PlannedUntil(now, zone) is { } planned && planned < end ? planned : end;
+    }
+
+    /// <summary>Until when focus mode is planned at <paramref name="now"/> (started by hand or scheduled), ignoring a
+    /// pause; null if nothing is planned.</summary>
+    public DateTimeOffset? PlannedUntil(DateTimeOffset now, TimeZoneInfo zone)
     {
         DateTimeOffset? end = Until > now ? Until : null;
         var local = TimeZoneInfo.ConvertTime(now, zone);

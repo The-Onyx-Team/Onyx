@@ -150,8 +150,7 @@
                 .Where(q => !string.IsNullOrWhiteSpace(q.Question) && !string.IsNullOrWhiteSpace(q.Answer))
                 .Select(q => new ControlQuestion(q.Question.Trim(), q.Answer.Trim()))
                 .ToList();
-            var settings = await Focus.SaveControlAsync(m_Control);
-            await Platform.SettingsSavedAsync(settings);
+            await Focus.SaveControlAsync(m_Control);
             m_Changed = false;
             Snackbar.Add(m_Control.Enabled ? "Stay in control is on." : "Stay in control saved.", Severity.Success);
         }

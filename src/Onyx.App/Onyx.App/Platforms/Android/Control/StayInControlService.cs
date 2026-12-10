@@ -27,16 +27,23 @@ namespace Onyx.App.Control;
 public class StayInControlService : AccessibilityService
 {
     /// <summary>Settings are read from the server at most this often (the reminder worker also refreshes them).</summary>
-    private static readonly TimeSpan s_RefreshInterval = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan s_RefreshInterval = TimeSpan.FromMinutes(1);
+
+    /// <summary>Before blocking with settings older than this, ask the server first: focus mode may have been ended
+    /// or paused on another device in the meantime.</summary>
+    private static readonly TimeSpan s_ConfirmBlockAfter = TimeSpan.FromSeconds(30);
 
     /// <summary>Which apps were answered for, shared with the question screen.</summary>
     public static StayInControl Gate { get; } = new(TimeProvider.System);
 
     private readonly Dictionary<string, (bool Launchable, string? Category)> m_Apps = new();
     private HashSet<string> m_Exempt = [];
+    private HashSet<string> m_Overlays = [];
     private VaultSettings? m_Settings;
     private DateTime m_SettingsTime;
     private DateTime m_LastRefresh;
+    private Task? m_Refreshing;
+    private string? m_InFront;
     private int? m_DeviceId;
 
     /// <summary>Whether the user turned the service on in Android's settings.</summary>
@@ -60,14 +67,18 @@ public class StayInControlService : AccessibilityService
     protected override void OnServiceConnected()
     {
         base.OnServiceConnected();
+        m_Overlays = Overlays();
         m_Exempt = AlwaysExempt();
         _ = LoadDeviceIdAsync();
     }
 
     public override void OnAccessibilityEvent(AccessibilityEvent? e)
     {
-        if (e is not { EventType: EventTypes.WindowStateChanged } || e.PackageName?.ToString() is not { } package
-            || m_Exempt.Contains(package))
+        if (e is not { EventType: EventTypes.WindowStateChanged } || e.PackageName?.ToString() is not { } package)
+            return;
+        if (!m_Overlays.Contains(package))
+            m_InFront = package;
+        if (m_Exempt.Contains(package))
             return;
 
         if (CurrentSettings() is not { } settings || (!settings.Control.Enabled && !settings.Focus.Block))
@@ -80,15 +91,30 @@ public class StayInControlService : AccessibilityService
 
         var identifier = "android:" + package;
         // Focus mode first: a blocked app doesn't open, whatever the answer.
-        if (ReminderEngine.FocusBlockedUntil(settings, m_DeviceId, identifier, reported, DateTimeOffset.UtcNow,
-                TimeZoneInfo.Local) is { } until)
+        if (BlockedUntil(settings, identifier, reported) is { } until)
         {
-            Cover(package, until);
+            if (DateTime.UtcNow - m_LastRefresh > s_ConfirmBlockAfter)
+                _ = CoverIfStillBlockedAsync(package, identifier, reported);
+            else
+                Cover(package, until);
             return;
         }
 
         if (Gate.ShouldAsk(settings.Control, m_DeviceId, identifier, settings.CategoryOf(identifier, reported)))
             Cover(package, null);
+    }
+
+    private DateTimeOffset? BlockedUntil(VaultSettings settings, string identifier, string? reported) =>
+        ReminderEngine.FocusBlockedUntil(settings, m_DeviceId, identifier, reported, DateTimeOffset.UtcNow, TimeZoneInfo.Local);
+
+    /// <summary>Reads the settings from the server, then blocks the app if it is still in front and they still say
+    /// so (offline: the saved settings decide). The app shows for the moment the request takes.</summary>
+    private async Task CoverIfStillBlockedAsync(string package, string identifier, string? reported)
+    {
+        await RefreshAsync();
+        if (m_InFront == package && CurrentSettings() is { } settings
+            && BlockedUntil(settings, identifier, reported) is { } until)
+            Cover(package, until);
     }
 
     /// <summary>Shows the question, or with <paramref name="blockedUntil"/> the focus block screen, over the app.</summary>
@@ -117,24 +143,30 @@ public class StayInControlService : AccessibilityService
         }
 
         if (DateTime.UtcNow - m_LastRefresh > s_RefreshInterval)
-        {
-            m_LastRefresh = DateTime.UtcNow;
             _ = RefreshAsync();
-        }
 
         return m_Settings;
     }
 
-    private static async Task RefreshAsync()
+    /// <summary>Reads the settings from the server into the saved file (one request at a time).</summary>
+    private Task RefreshAsync()
     {
-        try
+        if (m_Refreshing is { IsCompleted: false } running)
+            return running;
+        m_LastRefresh = DateTime.UtcNow;
+        return m_Refreshing = RefreshCoreAsync();
+
+        static async Task RefreshCoreAsync()
         {
-            if (IPlatformApplication.Current?.Services.GetService<AndroidReminders>() is { } reminders)
-                await reminders.RefreshSettingsAsync();
-        }
-        catch (Exception)
-        {
-            // The saved settings stay in use.
+            try
+            {
+                if (IPlatformApplication.Current?.Services.GetService<AndroidReminders>() is { } reminders)
+                    await reminders.RefreshSettingsAsync();
+            }
+            catch (Exception)
+            {
+                // The saved settings stay in use.
+            }
         }
     }
 
@@ -166,7 +198,7 @@ public class StayInControlService : AccessibilityService
     /// and are never blocked.</summary>
     private HashSet<string> AlwaysExempt()
     {
-        var exempt = new HashSet<string> { PackageName!, "com.android.systemui", "com.android.settings" };
+        var exempt = new HashSet<string>(m_Overlays) { PackageName!, "com.android.settings" };
         var pm = PackageManager!;
         foreach (var intent in new[]
                  {
@@ -177,11 +209,17 @@ public class StayInControlService : AccessibilityService
             if (info.ActivityInfo?.PackageName is { } name)
                 exempt.Add(name);
 
+        return exempt;
+    }
+
+    /// <summary>The system UI and keyboards: their windows show over an app without leaving it.</summary>
+    private HashSet<string> Overlays()
+    {
+        var overlays = new HashSet<string> { "com.android.systemui" };
         if (GetSystemService(InputMethodService) is Android.Views.InputMethods.InputMethodManager imm)
             foreach (var method in imm.EnabledInputMethodList ?? [])
                 if (method.PackageName is { } name)
-                    exempt.Add(name);
-
-        return exempt;
+                    overlays.Add(name);
+        return overlays;
     }
 }

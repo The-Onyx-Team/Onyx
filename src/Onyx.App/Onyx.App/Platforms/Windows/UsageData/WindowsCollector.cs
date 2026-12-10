@@ -83,6 +83,9 @@ public sealed class WindowsCollector : IStatsService, IDisposable
         await m_Sync.SyncOnceAsync(timeout.Token);
     }
 
+    /// <summary>Settings saved in this app: focus mode and reminders use them at once.</summary>
+    public void SettingsSaved(Onyx.Collector.Core.Crypto.VaultSettings settings) => m_Reminders.UseSettings(settings);
+
     public CollectionStatus GetStatus() =>
         new(Supported: true, HasPermission: true, m_Sync.LastSuccess, m_Sync.LastError, m_Store.Count,
             RecordWebsites: m_RecordWebsites,

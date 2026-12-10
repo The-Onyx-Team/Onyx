@@ -14,9 +14,12 @@ public sealed record FocusChoices(
 
 /// <summary>
 /// Reminders and focus mode, kept in the encrypted settings. The dashboards edit them; the apps and the Linux agent
-/// read them and notify on the device (<see cref="ReminderEngine"/>).
+/// read them and notify on the device (<see cref="ReminderEngine"/>). Every change is also handed to this device's
+/// background parts (<see cref="IPlatformService.SettingsSavedAsync"/>), so a block ends at once here; other devices
+/// pick it up at their next check.
 /// </summary>
-public sealed class FocusService(VaultService vault, AppCatalog catalog, IDeviceManager devices, TimeProvider time)
+public sealed class FocusService(VaultService vault, AppCatalog catalog, IDeviceManager devices, IPlatformService platform,
+    TimeProvider time)
 {
     public async Task<VaultSettings> GetAsync(bool refresh = false) => await vault.GetSettingsAsync(refresh);
 
@@ -29,7 +32,7 @@ public sealed class FocusService(VaultService vault, AppCatalog catalog, IDevice
         return new FocusChoices(groups, categories, await devices.GetDevices());
     }
 
-    public Task SaveReminderAsync(ReminderSettings reminder) => vault.UpdateSettingsAsync(settings =>
+    public Task SaveReminderAsync(ReminderSettings reminder) => UpdateAsync(settings =>
     {
         var index = settings.Reminders.FindIndex(r => r.Id == reminder.Id);
         if (index >= 0)
@@ -39,9 +42,9 @@ public sealed class FocusService(VaultService vault, AppCatalog catalog, IDevice
     });
 
     public Task DeleteReminderAsync(string id) =>
-        vault.UpdateSettingsAsync(settings => settings.Reminders.RemoveAll(r => r.Id == id));
+        UpdateAsync(settings => settings.Reminders.RemoveAll(r => r.Id == id));
 
-    public Task SetReminderEnabledAsync(string id, bool enabled) => vault.UpdateSettingsAsync(settings =>
+    public Task SetReminderEnabledAsync(string id, bool enabled) => UpdateAsync(settings =>
     {
         if (settings.Reminders.Find(r => r.Id == id) is { } reminder)
             reminder.Enabled = enabled;
@@ -50,18 +53,30 @@ public sealed class FocusService(VaultService vault, AppCatalog catalog, IDevice
     /// <summary>Saves Stay in control mode.</summary>
     /// <returns>All settings after the change.</returns>
     public Task<VaultSettings> SaveControlAsync(ControlSettings control) =>
-        vault.UpdateSettingsAsync(settings => settings.Control = control);
+        UpdateAsync(settings => settings.Control = control);
 
-    /// <summary>Turns focus mode on for every device until <paramref name="until"/>.</summary>
-    public Task StartAsync(DateTimeOffset until) => vault.UpdateSettingsAsync(settings => settings.Focus.Until = until);
+    /// <summary>Turns focus mode on for every device until <paramref name="until"/>, ending a pause.</summary>
+    public Task StartAsync(DateTimeOffset until) => UpdateAsync(settings =>
+    {
+        settings.Focus.Until = until;
+        settings.Focus.PausedUntil = null;
+    });
 
     /// <summary>Ends focus mode started by hand (schedules stay).</summary>
-    public Task StopAsync() => vault.UpdateSettingsAsync(settings => settings.Focus.Until = null);
+    public Task StopAsync() => UpdateAsync(settings => settings.Focus.Until = null);
+
+    /// <summary>Pauses focus mode on every device for <paramref name="length"/>, at most until the current focus time
+    /// ends (<see cref="FocusSettings.Pause"/>).</summary>
+    public Task PauseAsync(TimeSpan length, TimeZoneInfo zone) =>
+        UpdateAsync(settings => settings.Focus.Pause(time.GetUtcNow(), length, zone));
+
+    /// <summary>Ends a pause: focus mode is on again if it is planned now.</summary>
+    public Task ResumeAsync() => UpdateAsync(settings => settings.Focus.PausedUntil = null);
 
     /// <summary>Saves what is distracting, the devices and the schedules (keeping the current session).</summary>
     /// <param name="block">Block distracting apps instead of only nudging (<see cref="FocusSettings.Block"/>).</param>
     public Task SaveFocusAsync(AppSelection distracting, List<int> deviceIds, List<FocusSchedule> schedules, bool block = false) =>
-        vault.UpdateSettingsAsync(settings =>
+        UpdateAsync(settings =>
         {
             settings.Focus.Distracting = distracting;
             settings.Focus.Devices = deviceIds;
@@ -70,6 +85,13 @@ public sealed class FocusService(VaultService vault, AppCatalog catalog, IDevice
         });
 
     public DateTimeOffset Now => time.GetUtcNow();
+
+    private async Task<VaultSettings> UpdateAsync(Action<VaultSettings> change)
+    {
+        var settings = await vault.UpdateSettingsAsync(change);
+        await platform.SettingsSavedAsync(settings);
+        return settings;
+    }
 
     /// <summary>"After 1 h without a break on YouTube and Instagram, on Pixel 9".</summary>
     public static string Describe(ReminderSettings reminder, FocusChoices choices)

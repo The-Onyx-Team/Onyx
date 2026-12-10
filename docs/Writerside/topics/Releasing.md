@@ -3,7 +3,7 @@
 ## Versions
 
 The version number lives in one place, `Directory.Build.props` at the repository root (`OnyxVersion`, currently
-**0.0**). The server, the apps and the Linux agent are built with it; .NET adds the git commit to the
+**0.1**). The server, the apps and the Linux agent are built with it; .NET adds the git commit to the
 informational version, so every build is identifiable. It shows on:
 
 - the **About** page (`/about`, linked from the app bar, the account menu, Settings, the sign-in page and the

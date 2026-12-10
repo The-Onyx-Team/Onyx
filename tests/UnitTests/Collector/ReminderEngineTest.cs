@@ -198,6 +198,74 @@ public class ReminderEngineTest
         schedule.EndOf(new DateTimeOffset(2026, 11, 28, 22, 30, 0, TimeSpan.Zero)).ShouldBeNull();
     }
 
+    /// <summary>s_Now is Tuesday 15:00: a weekday schedule 14:00 to 17:00 is running.</summary>
+    private static VaultSettings ScheduledBlock() => new()
+    {
+        Focus = new FocusSettings
+        {
+            Block = true,
+            Distracting = new AppSelection { Categories = ["Video"] },
+            Schedules = [new FocusSchedule { Start = new TimeOnly(14, 0), End = new TimeOnly(17, 0) }]
+        }
+    };
+
+    [Fact]
+    public void Schedules_WithTodayRemoved_NoLongerBlock_AfterASaveRoundTrip()
+    {
+        var settings = ScheduledBlock();
+        ReminderEngine.FocusBlockedUntil(settings, 1, s_YouTube.Identifier, s_YouTube.Category, s_Now, s_Zone)
+            .ShouldBe(s_Now.AddHours(2));
+
+        settings.Focus.Schedules[0].Days.Remove(DayOfWeek.Tuesday);
+        // What a device reads back: the default days of a new schedule must not come back.
+        var read = System.Text.Json.JsonSerializer.Deserialize<VaultSettings>(System.Text.Json.JsonSerializer.Serialize(settings))!;
+
+        read.Focus.Schedules[0].Days.ShouldNotContain(DayOfWeek.Tuesday);
+        ReminderEngine.FocusBlockedUntil(read, 1, s_YouTube.Identifier, s_YouTube.Category, s_Now, s_Zone).ShouldBeNull();
+    }
+
+    [Fact]
+    public void Pause_StopsBlockingAndNudging_UntilItEnds()
+    {
+        var settings = ScheduledBlock();
+        settings.Focus.Pause(s_Now, TimeSpan.FromMinutes(15), s_Zone);
+
+        settings.Focus.PausedUntil.ShouldBe(s_Now.AddMinutes(15));
+        settings.Focus.ActiveUntil(s_Now, s_Zone).ShouldBeNull();
+        settings.Focus.PlannedUntil(s_Now, s_Zone).ShouldBe(s_Now.AddHours(2));
+        ReminderEngine.FocusBlockedUntil(settings, 1, s_YouTube.Identifier, s_YouTube.Category, s_Now, s_Zone).ShouldBeNull();
+        ReminderEngine.Evaluate(settings, 1, [At(s_YouTube, 2, 0)], s_Now, s_Zone, new ReminderState()).ShouldBeEmpty();
+
+        // Back on by itself when the pause is over.
+        var later = s_Now.AddMinutes(15);
+        ReminderEngine.FocusBlockedUntil(settings, 1, s_YouTube.Identifier, s_YouTube.Category, later, s_Zone)
+            .ShouldBe(s_Now.AddHours(2));
+    }
+
+    [Fact]
+    public void Pause_EndsWithTheFocusTime_SoTheNextOneStillStarts()
+    {
+        var settings = ScheduledBlock();
+        settings.Focus.Pause(s_Now, TimeSpan.FromHours(5), s_Zone);
+        settings.Focus.PausedUntil.ShouldBe(s_Now.AddHours(2));
+
+        // Tomorrow's focus time is not affected.
+        var tomorrow = s_Now.AddDays(1);
+        settings.Focus.ActiveUntil(tomorrow, s_Zone).ShouldBe(tomorrow.AddHours(2));
+    }
+
+    [Fact]
+    public void Pause_RoundTrips_AndStaysOutOfTheDocumentWhenUnused()
+    {
+        var settings = ScheduledBlock();
+        System.Text.Json.JsonSerializer.Serialize(settings).ShouldNotContain("pausedUntil");
+
+        settings.Focus.Pause(s_Now, TimeSpan.FromMinutes(30), s_Zone);
+        var read = System.Text.Json.JsonSerializer.Deserialize<VaultSettings>(System.Text.Json.JsonSerializer.Serialize(settings))!;
+        read.Focus.PausedUntil.ShouldBe(s_Now.AddMinutes(30));
+        read.Focus.IsPaused(s_Now).ShouldBeTrue();
+    }
+
     [Fact]
     public void ActivityLog_MergesSamplesOfTheSameApp()
     {

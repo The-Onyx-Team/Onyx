@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Onyx.App.Shared.Services;
 
 namespace Onyx.App.Services;
@@ -34,6 +35,12 @@ public class MauiPlatformService : IPlatformService
     public Task SettingsSavedAsync(Onyx.Collector.Core.Crypto.VaultSettings settings)
     {
         UsageData.AndroidReminders.SaveSettings(settings);
+        return Task.CompletedTask;
+    }
+#elif WINDOWS
+    public Task SettingsSavedAsync(Onyx.Collector.Core.Crypto.VaultSettings settings)
+    {
+        IPlatformApplication.Current?.Services.GetService<UsageData.WindowsCollector>()?.SettingsSaved(settings);
         return Task.CompletedTask;
     }
 #endif

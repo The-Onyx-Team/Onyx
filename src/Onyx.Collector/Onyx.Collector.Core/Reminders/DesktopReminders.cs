@@ -20,9 +20,10 @@ public interface IAppBlocker
 
 /// <summary>
 /// Reminders and focus mode for the desktop collectors (Windows, Linux): checks the <see cref="ActivityLog"/>
-/// against the user's settings every half minute and shows what is due. The settings are read again every few
-/// minutes, so changes made on another device arrive soon. With a <paramref name="blocker"/>, apps that focus mode
-/// blocks are moved out of the way within a few seconds of coming to the front.
+/// against the user's settings every half minute and shows what is due. The settings are read again every minute,
+/// so changes made on another device arrive soon; changes made on this device arrive at once
+/// (<see cref="UseSettings"/>). With a <paramref name="blocker"/>, apps that focus mode blocks are moved out of the
+/// way within a few seconds of coming to the front.
 /// </summary>
 public sealed class DesktopReminders(
     OnyxApiClient api,
@@ -34,7 +35,9 @@ public sealed class DesktopReminders(
     IAppBlocker? blocker = null)
 {
     public static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(30);
-    public static readonly TimeSpan SettingsInterval = TimeSpan.FromMinutes(3);
+    /// <summary>How often the settings are read from the server: short, because a device must not go on blocking apps
+    /// for long after focus mode was ended or paused elsewhere.</summary>
+    public static readonly TimeSpan SettingsInterval = TimeSpan.FromMinutes(1);
 
     /// <summary>How often a blocking device looks at the app in front.</summary>
     public static readonly TimeSpan BlockInterval = TimeSpan.FromSeconds(2);
@@ -47,7 +50,7 @@ public sealed class DesktopReminders(
 
     private readonly ILogger m_Logger = logger ?? NullLogger.Instance;
     private readonly ReminderState m_State = new();
-    private VaultSettings? m_Settings;
+    private volatile VaultSettings? m_Settings;
     private DateTimeOffset m_SettingsRead = DateTimeOffset.MinValue;
     private int? m_DeviceId;
 
@@ -72,6 +75,9 @@ public sealed class DesktopReminders(
         {
         }
     }
+
+    /// <summary>Uses settings the user just saved on this device, instead of waiting for the next read.</summary>
+    public void UseSettings(VaultSettings settings) => m_Settings = settings;
 
     /// <summary>One check. Public so tests and hosts with their own loop can drive it.</summary>
     public async Task CheckAsync(CancellationToken ct = default)
