@@ -36,6 +36,7 @@ public sealed class StayInControl(TimeProvider time)
     public static ControlQuestion NextQuestion(ControlSettings settings, Random random) => settings.Subject switch
     {
         ControlSubject.Capitals => Capital(random),
+        ControlSubject.Physics => PhysicsQuestions.Next(random),
         ControlSubject.Own when settings.Questions.Count(q => !string.IsNullOrWhiteSpace(q.Answer)) > 0 =>
             settings.Questions.Where(q => !string.IsNullOrWhiteSpace(q.Answer)).ElementAt(
                 random.Next(settings.Questions.Count(q => !string.IsNullOrWhiteSpace(q.Answer)))),

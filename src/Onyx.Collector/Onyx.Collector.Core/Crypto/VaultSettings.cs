@@ -645,7 +645,10 @@ public enum ControlSubject
     Capitals,
 
     /// <summary>The user's own questions (vocabulary, facts to learn, ...).</summary>
-    Own
+    Own,
+
+    /// <summary>Easy physics questions from several topics, from a built-in list.</summary>
+    Physics
 }
 
 /// <summary>Stay in control mode: before an app opens, the device asks a question; the app opens once it is
@@ -655,8 +658,39 @@ public sealed class ControlSettings
     [JsonPropertyName("enabled")]
     public bool Enabled { get; set; }
 
-    [JsonPropertyName("subject")]
+    [JsonIgnore]
     public ControlSubject Subject { get; set; } = ControlSubject.Arithmetic;
+
+    /// <summary><see cref="Subject"/> as stored for every version. Version 0.1 can't read the settings at all when
+    /// this holds a subject it doesn't know, so newer subjects are stored as arithmetic here and by name in
+    /// <see cref="NewerSubject"/>.</summary>
+    [JsonPropertyName("subject")]
+    public ControlSubject StoredSubject
+    {
+        get => IsNewer(Subject) ? ControlSubject.Arithmetic : Subject;
+        set
+        {
+            // The order of the two properties in the document doesn't matter.
+            if (!IsNewer(Subject))
+                Subject = value;
+        }
+    }
+
+    /// <summary>The name of a subject added after version 0.1, otherwise null. Names this version doesn't know are
+    /// ignored, which leaves <see cref="StoredSubject"/>.</summary>
+    [JsonPropertyName("newerSubject"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NewerSubject
+    {
+        get => IsNewer(Subject) ? Subject.ToString() : null;
+        set
+        {
+            if (Enum.TryParse<ControlSubject>(value, out var subject) && Enum.IsDefined(subject))
+                Subject = subject;
+        }
+    }
+
+    private static bool IsNewer(ControlSubject subject) =>
+        subject is not (ControlSubject.Arithmetic or ControlSubject.Capitals or ControlSubject.Own);
 
     /// <summary>For <see cref="ControlSubject.Own"/>.</summary>
     [JsonPropertyName("questions")]

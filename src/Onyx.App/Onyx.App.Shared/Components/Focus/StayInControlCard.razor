@@ -47,6 +47,7 @@
                    Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 220px">
             <MudSelectItem T="ControlSubject" Value="ControlSubject.Arithmetic">Mental arithmetic</MudSelectItem>
             <MudSelectItem T="ControlSubject" Value="ControlSubject.Capitals">Capitals of the world</MudSelectItem>
+            <MudSelectItem T="ControlSubject" Value="ControlSubject.Physics">Easy physics</MudSelectItem>
             <MudSelectItem T="ControlSubject" Value="ControlSubject.Own">My own questions</MudSelectItem>
         </MudSelect>
         <MudSelect T="int" Label="Ask again after" @bind-Value="m_Control.GraceMinutes" @bind-Value:after="MarkChanged"

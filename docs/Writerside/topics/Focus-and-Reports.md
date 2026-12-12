@@ -61,7 +61,7 @@ goes to the home screen. A wrong answer brings a new question. Set it up on the 
 
 | Setting | |
 |---|---|
-| Questions | Mental arithmetic, capitals of the world, or your own questions (vocabulary, facts to learn). Answers ignore case, accents and punctuation. |
+| Questions | Mental arithmetic, capitals of the world, easy physics (forces, energy, heat, sound, light, electricity, magnetism, atoms, pressure, space), or your own questions (vocabulary, facts to learn). Answers ignore case, accents and punctuation; in physics the unit is optional. A phone with Onyx 0.1 asks arithmetic instead of physics until it is updated. |
 | Ask again after | After a right answer the app opens without a question for this long (1 minute to 1 hour). |
 | Exempt | Apps and categories that open as usual. The phone app, Onyx, the home screen, settings and keyboards never ask. |
 | Devices | Only some phones; none picked means all. |

@@ -92,7 +92,7 @@ public class ControlActivity : Activity
         SetQuestionMode(false);
         m_Title.Text = "FOCUS MODE";
         m_App.Text = $"{name} is on your list of distractions.";
-        m_QuestionView.Text = $"Blocked until {TimeZoneInfo.ConvertTime(until, TimeZoneInfo.Local):HH:mm}";
+        ShowHeadline($"Blocked until {TimeZoneInfo.ConvertTime(until, TimeZoneInfo.Local):HH:mm}");
         m_Feedback.Text = "You can change this on the Focus page in Onyx.";
         m_Home.Text = "Back to the home screen";
         Window?.SetSoftInputMode(SoftInput.StateAlwaysHidden);
@@ -112,9 +112,16 @@ public class ControlActivity : Activity
     private void NextQuestion()
     {
         m_Question = StayInControl.NextQuestion(m_Settings, m_Random);
-        m_QuestionView.Text = m_Question.Question;
+        ShowHeadline(m_Question.Question);
         m_Answer.Text = "";
         m_Answer.RequestFocus();
+    }
+
+    /// <summary>Long questions in smaller type, so the buttons stay visible above the keyboard.</summary>
+    private void ShowHeadline(string text)
+    {
+        m_QuestionView.TextSize = text.Length > 40 ? 22 : 28;
+        m_QuestionView.Text = text;
     }
 
     private void Submit()
