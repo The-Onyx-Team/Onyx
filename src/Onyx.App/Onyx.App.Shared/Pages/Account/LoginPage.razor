@@ -1,102 +1,120 @@
 @page "/account/login"
-@using Microsoft.AspNetCore.WebUtilities
 @inject IUserManager UserManager
 @inject NavigationManager NavigationManager
 @inject ISnackbar Snackbar
 @layout AuthNavLayout
 @inject IPlatformService PlatformService
 
-<PageTitle>Login</PageTitle>
+<PageTitle>Sign in · Onyx</PageTitle>
 
 @if (!PlatformService.IsMaui())
 {
-    <MudIconButton Icon="@Icons.Material.Filled.ArrowBack"
-                   Style="position: absolute; top: 2vh; left: 1vw;"
-                   Href="/"
-                   Color="Color.Primary"/>
+    <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Class="auth-back" Href="/" Color="Color.Primary" aria-label="Back"/>
 }
 
-<MudText Typo="Typo.h4"
-         Class="mb-3">Login</MudText>
-<EditForm Model="m_LoginModel" OnValidSubmit="Submit"
-          FormName="LoginForm">
-    <DataAnnotationsValidator/>
-    <ValidationSummary/>
-
-    <MudTextField Class="mb-3" Label="Email" Variant="Variant.Outlined"
-                  @bind-Value="m_LoginModel.Email"
-                  AdornmentColor="Color.Primary"
-                  InputType="InputType.Email"/>
-    <MudTextField Class="" Label="Password" Variant="Variant.Outlined"
-                  @bind-Value="m_LoginModel.Password"
-                  AdornmentColor="Color.Primary"
-                  InputType="InputType.Password"/>
-    <MudLink Class="mb-3 d-flex justify-end" Href="/account/resetPassword"
-             Underline="Underline.Always"
-             Color="Color.Primary">Forgot Password?</MudLink>
-    <MudButton ButtonType="ButtonType.Submit"
-               Variant="Variant.Filled"
-               Class="rounded mud-button-full-width mb-3"
-               Style="background-color: black">
-        Login
-    </MudButton>
-</EditForm>
-
-@if (!PlatformService.IsMaui())
+<MudText Typo="Typo.h4" Class="mb-1">Sign in</MudText>
+<MudText Typo="Typo.body2" Class="mb-3 text-muted">Your data stays end-to-end encrypted.</MudText>
+<ServerPicker/>
+@if (m_NeedsCode)
 {
-    <MudText Align="Align.Center">Or login using</MudText>
-    <ExternalLoginPicker/>
+    <MudText Typo="Typo.body1" Class="mb-3">
+        Enter the 6-digit code from your authenticator app, or one of your recovery codes.
+    </MudText>
+    <EditForm Model="m_LoginModel" OnValidSubmit="Submit" FormName="TwoFactorForm">
+        <MudTextField T="string" AutoFocus="true" Class="mb-3" Label="Code" Variant="Variant.Outlined"
+                      @bind-Value="m_Code" autocomplete="one-time-code" InputMode="InputMode.numeric" Immediate="true"/>
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                   Size="Size.Large" Class="mb-2" Disabled="@(m_Submitting || string.IsNullOrWhiteSpace(m_Code))">
+            @(m_Submitting ? "Checking…" : "Sign in")
+        </MudButton>
+        <MudButton Variant="Variant.Text" FullWidth="true" OnClick="() => { m_NeedsCode = false; m_Code = null; }">
+            Back
+        </MudButton>
+    </EditForm>
+}
+else
+{
+    <EditForm Model="m_LoginModel" OnValidSubmit="Submit" FormName="LoginForm">
+        <DataAnnotationsValidator/>
+
+        <MudTextField Class="mb-3" Label="Email" Variant="Variant.Outlined" @bind-Value="m_LoginModel.Email"
+                      For="@(() => m_LoginModel.Email)" InputType="InputType.Email" autocomplete="username"/>
+        <MudTextField Label="Password" Variant="Variant.Outlined" @bind-Value="m_LoginModel.Password"
+                      For="@(() => m_LoginModel.Password)" InputType="InputType.Password" autocomplete="current-password"/>
+        <MudLink Class="mb-3 mt-1 d-flex justify-end" Href="/account/resetPassword" Typo="Typo.body2">Forgot password?</MudLink>
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                   Size="Size.Large" Class="mb-3" Disabled="m_Submitting">
+            @(m_Submitting ? "Signing in…" : "Sign in")
+        </MudButton>
+    </EditForm>
+
+    <ExternalLoginPicker ReturnUrl="@Target" Label="or sign in with"/>
 }
 
 <MudText Class="mt-5" Align="Align.Center">No account?
-    <MudLink Color="Color.Primary" Underline="Underline.Always"
-             Href="/account/register">Sign up</MudLink>
+    <MudLink Href="/account/register">Create one</MudLink>
+</MudText>
+<MudText Class="mt-3" Align="Align.Center" Typo="Typo.caption">
+    <MudLink Href="/about" Typo="Typo.caption" Color="Color.Default">Onyx @AppVersion.Current.Number · About</MudLink>
 </MudText>
 
 @code {
     private readonly LoginModel m_LoginModel = new();
-    private Uri MyUri;
-    private string UriParam;
-    
+    private bool m_Submitting;
+    private bool m_NeedsCode;
+    private string? m_Code;
 
-    protected override  async Task OnInitializedAsync()
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [SupplyParameterFromQuery(Name = "returnUrl")] private string? ReturnUrlParameter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "error")] private string? Error { get; set; }
+
+    private string Target => ReturnUrl.Sanitize(ReturnUrlParameter);
+
+    protected override async Task OnInitializedAsync()
     {
-        MyUri = NavigationManager.ToAbsoluteUri(NavigationManager.Uri);
-        if (QueryHelpers.ParseQuery(MyUri.Query).TryGetValue("error", out var _initialCount))
-        {
-            UriParam = _initialCount;
-            Snackbar.Add(_initialCount, Severity.Error);
-            Console.WriteLine("Error: " + _initialCount);
-        }
+        if (!string.IsNullOrEmpty(Error))
+            Snackbar.Add(Error, Severity.Error);
+
+        // Already signed in (e.g. the app restarted with a stored session): go straight on.
+        if (AuthenticationState is not null && (await AuthenticationState).User.Identity?.IsAuthenticated == true)
+            NavigationManager.NavigateTo(Target);
     }
-    
+
     private async Task Submit()
     {
-        var result = await UserManager.LoginAsync(m_LoginModel.Email, m_LoginModel.Password, "/");
-        /*if (result.Success)
+        m_Submitting = true;
+        try
         {
-            Snackbar.Add("Logged in successfully", Severity.Success);
-            //Console.WriteLine("Logged in successfully------------------------------------------------------");
-            await Task.Delay(500);
-#
+            var result = await UserManager.LoginAsync(m_LoginModel.Email, m_LoginModel.Password,
+                m_NeedsCode ? m_Code?.Trim() : null);
+            if (result.Success)
+            {
+                NavigationManager.NavigateTo(Target);
+            }
+            else if (result.RequiresTwoFactor && !m_NeedsCode)
+            {
+                // Password accepted; the account also needs a code from the authenticator app.
+                m_NeedsCode = true;
+            }
+            else
+            {
+                Snackbar.Add(result.Message ?? "Invalid email or password", Severity.Error);
+            }
         }
-        else
+        finally
         {
-            await Task.Delay(1000);
-            Snackbar.Add("Failed to log in", Severity.Error);
-            Console.WriteLine("Error: " + result.Message);
-        }*/
-        
+            m_Submitting = false;
+        }
     }
 
     public class LoginModel
     {
-        [EmailAddress]
-        [Required]
+        [EmailAddress, Required(ErrorMessage = "Enter your email address.")]
         public string Email { get; set; } = "";
-        
-        [Required]
+
+        [Required(ErrorMessage = "Enter your password.")]
         public string Password { get; set; } = "";
     }
-
 }

@@ -1,0 +1,55 @@
+@using MudBlazor.Utilities
+@using Onyx.Collector.Core.Crypto
+@* Any colour for a category: picked on the spectrum or typed as a hex code (#B4532A). Returns "#RRGGBB". *@
+
+<MudDialog>
+    <DialogContent>
+        <div class="d-flex flex-column align-center gap-3">
+            <MudColorPicker PickerVariant="PickerVariant.Static" ColorPickerView="ColorPickerView.Spectrum"
+                            ShowAlpha="false" ShowModeSwitch="false" ShowInputs="false" ShowToolbar="false"
+                            Value="m_Picked" ValueChanged="Picked"/>
+            <div class="d-flex align-center gap-2" style="width: 100%">
+                <span class="category-swatch" style="background: @(Normalized ?? "transparent"); cursor: default; flex: 0 0 22px"></span>
+                <MudTextField T="string" Label="Hex code" Value="m_Hex" ValueChanged="Typed" Immediate="true"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="7" Placeholder="#B4532A"
+                              Error="@(Normalized is null)" ErrorText="A colour like #B4532A or #B53"/>
+            </div>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Normalized is null)"
+                   OnClick="() => MudDialog.Close(DialogResult.Ok(Normalized))">Use colour</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    /// <summary>The current colour, <c>#RRGGBB</c>.</summary>
+    [Parameter] public string? Value { get; set; }
+
+    private MudColor m_Picked = new("#9F9B8A");
+    private string m_Hex = "";
+
+    private string? Normalized => CategorySettings.NormalizeColor(m_Hex);
+
+    protected override void OnInitialized()
+    {
+        m_Hex = CategorySettings.NormalizeColor(Value) ?? "#9F9B8A";
+        m_Picked = new MudColor(m_Hex);
+    }
+
+    private void Picked(MudColor color)
+    {
+        m_Picked = color;
+        m_Hex = CategorySettings.NormalizeColor(color.ToString(MudColorOutputFormats.Hex)) ?? m_Hex;
+    }
+
+    private void Typed(string? hex)
+    {
+        m_Hex = hex ?? "";
+        if (Normalized is { } valid)
+            m_Picked = new MudColor(valid);
+    }
+}

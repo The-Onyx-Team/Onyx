@@ -1,0 +1,358 @@
+@page "/privacy"
+@using Onyx.Data.ApiSchema
+@layout LandingPageLayout
+@inject IServerSettings ServerSettings
+
+<PageTitle>Privacy policy · Onyx</PageTitle>
+
+@*
+    This text describes what this version of Onyx does. The operator's details come from the server settings
+    (Onyx__Operator, Onyx__ContactEmail, Onyx__HostingLocation, Onyx__EmailProvider). When the text changes in a
+    way that needs new consent, raise PrivacyPolicy.Version.
+*@
+
+<div class="public-page">
+<article class="doc-sheet legal">
+    <header class="doc-header">
+        <div class="doc-brand">ONYX</div>
+        <h1>Privacy policy</h1>
+        <p class="doc-subtitle">
+            Version @PrivacyPolicy.Version · for the Onyx server at @ServerSettings.ServerUrl
+        </p>
+    </header>
+
+    <nav class="legal-toc" aria-label="Contents">
+        <ol>
+            @foreach (var (id, title) in s_Sections)
+            {
+                <li><a href="@($"privacy#{id}")">@title</a></li>
+            }
+        </ol>
+    </nav>
+
+    <section id="controller" class="doc-section">
+        <h2><span class="doc-number">1</span> Who is responsible</h2>
+        <p>
+            The controller within the meaning of Art. 4(7) of the General Data Protection Regulation (GDPR) for this
+            Onyx server is:
+        </p>
+        <address class="legal-box">
+            @if (m_Info?.Operator is { } op)
+            {
+                @foreach (var line in op.Split(',', StringSplitOptions.TrimEntries))
+                {
+                    @line<br/>
+                }
+            }
+            else
+            {
+                <span>The person or organisation running this server (the operator has not entered their details yet).</span>
+            }
+            @if (m_Info?.ContactEmail is { } email)
+            {
+                <span>Email: <a href="mailto:@email">@email</a></span>
+            }
+        </address>
+        <p>
+            Onyx is open-source software (AGPL-3.0). Anyone can run their own Onyx server; this policy covers only this
+            server. Its operator does not need, and cannot get, access to your usage data: it is end-to-end encrypted
+            (<a href="privacy#encryption">section 4</a>).
+        </p>
+    </section>
+
+    <section id="overview" class="doc-section">
+        <h2><span class="doc-number">2</span> In short</h2>
+        <ul>
+            <li>Onyx shows you which apps you use and for how long, across your phone and computers.</li>
+            <li>Your usage, app names, settings, goals and what you share with friends are encrypted on your devices.
+                The server stores them but cannot read them.</li>
+            <li>Onyx has no advertising, no analytics and no tracking, and sells nothing to anyone.</li>
+            <li>The community page shows your badges to others only if you turn that on.</li>
+            <li>You can see, download and delete all your data at any time.</li>
+        </ul>
+    </section>
+
+    <section id="data" class="doc-section">
+        <h2><span class="doc-number">3</span> What is processed, why, and on what legal basis</h2>
+        <div class="doc-table-wrap">
+            <table class="doc-table legal-table">
+                <thead>
+                <tr><th>Data</th><th>Purpose</th><th>Legal basis</th><th>Readable by the server</th></tr>
+                </thead>
+                <tbody>
+                <tr>
+                    <td data-label="Data"><b>Account:</b> user name, email address, a hash of your password (never the password itself),
+                        two-factor settings (the key of your authenticator app and hashes of unused recovery codes); when
+                        you created the account and agreed to this policy.</td>
+                    <td data-label="Purpose">Your account; signing in; confirmation and password reset emails; letting friends find
+                        you by your user name.</td>
+                    <td data-label="Legal basis">Art. 6(1)(b) GDPR (contract)</td>
+                    <td data-label="Readable by the server">yes</td>
+                </tr>
+                <tr>
+                    <td data-label="Data"><b>Profile</b> (optional): your real name, phone number and profile picture.</td>
+                    <td data-label="Purpose">Showing them to you, and your name and a small picture to the friends you share with.</td>
+                    <td data-label="Legal basis">Art. 6(1)(a)</td>
+                    <td data-label="Readable by the server">no (encrypted)</td>
+                </tr>
+                <tr>
+                    <td data-label="Data"><b>Usage:</b> for every hour, which apps were in the foreground on which of your devices, for
+                        how many minutes and how often each was opened; on Android phones and watches, how often the
+                        device was unlocked; each app's identifier (package or program name), name, category and icon.</td>
+                    <td data-label="Purpose">Your dashboard, reports and goals.</td>
+                    <td data-label="Legal basis">Art. 6(1)(a) GDPR (your consent) and Art. 6(1)(b)</td>
+                    <td data-label="Readable by the server">no (encrypted)</td>
+                </tr>
+                <tr>
+                    <td data-label="Data"><b>Websites</b> (only if you turn it on for a computer): for every hour, which website domains
+                        (such as "github.com", never the full address) were open in the active browser tab, for how
+                        long and how often they were opened.</td>
+                    <td data-label="Purpose">Splitting browser time by website.</td>
+                    <td data-label="Legal basis">Art. 6(1)(a) and, as websites can reveal health, religion or political views, Art. 9(2)(a)
+                        GDPR (explicit consent, given when you turn it on)</td>
+                    <td data-label="Readable by the server">no (encrypted)</td>
+                </tr>
+                <tr>
+                    <td data-label="Data"><b>Your settings:</b> your own app names, categories and their colours, hidden apps and
+                        categories, the categories and apps you give websites, excluded websites, goals, reminders, focus
+                        mode, Stay in control and its questions, saved reports and charts, sharing settings, and the keys
+                        of your integrations.</td>
+                    <td data-label="Purpose">Applying them on all your devices.</td>
+                    <td data-label="Legal basis">Art. 6(1)(b)</td>
+                    <td data-label="Readable by the server">no (encrypted)</td>
+                </tr>
+                <tr>
+                    <td data-label="Data"><b>Devices:</b> name and platform of each device (for example "Pixel 9", Android), and when it last
+                        uploaded. While you link a watch, its public key and the code it shows, for at most ten minutes.</td>
+                    <td data-label="Purpose">Telling your devices apart; showing whether collection works.</td>
+                    <td data-label="Legal basis">Art. 6(1)(b)</td>
+                    <td data-label="Readable by the server">yes</td>
+                </tr>
+                <tr>
+                    <td data-label="Data"><b>Friends and groups:</b> who you are friends with or share a group with; your user name is
+                        shown to them. The numbers you choose to share (screen time, and if you choose, categories, goals
+                        and streaks; never apps or websites), with your real name and a small profile picture if you
+                        set them.</td>
+                    <td data-label="Purpose">Comparing with friends.</td>
+                    <td data-label="Legal basis">Art. 6(1)(a)</td>
+                    <td data-label="Readable by the server">relationships yes; shared numbers no (encrypted for each recipient)</td>
+                </tr>
+                <tr>
+                    <td data-label="Data"><b>Integrations</b> (only if you create one): for each key, when it was created, when the
+                        program last read its data, a hash of its access token, and the numbers you chose for it.</td>
+                    <td data-label="Purpose">Letting a program you choose (for example a spreadsheet or n8n) read your numbers.</td>
+                    <td data-label="Legal basis">Art. 6(1)(a)</td>
+                    <td data-label="Readable by the server">dates and token hash yes; the numbers no (encrypted for the key)</td>
+                </tr>
+                <tr>
+                    <td data-label="Data"><b>Community page</b> (only if you take part): the badges you earned and when,
+                        with your user name, if you choose to show them; for each event you join, when you joined, whether
+                        you are on track, missed it or completed it, and on how many days you kept to it.</td>
+                    <td data-label="Purpose">Showing badges and running events (challenges) for the users of this server.</td>
+                    <td data-label="Legal basis">Art. 6(1)(a)</td>
+                    <td data-label="Readable by the server">yes (others see your badges, and only the number of participants per status)</td>
+                </tr>
+                <tr>
+                    <td data-label="Data"><b>Connection data:</b> your IP address and the time of requests; in the browser, the web
+                        address of a picture or website you ask Onyx to fetch an app icon from.</td>
+                    <td data-label="Purpose">Delivering the service; protecting sign-in and registration against abuse (rate limiting).</td>
+                    <td data-label="Legal basis">Art. 6(1)(f) GDPR (legitimate interest in a secure service)</td>
+                    <td data-label="Readable by the server">yes, briefly (see section 7)</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            Onyx does <b>not</b> record what you do inside apps: no window titles, full web addresses, page contents,
+            messages, keystrokes, screenshots or location. On computers, time while the device is locked or idle for
+            five minutes is not counted; on Android, Onyx reads the usage history the system keeps anyway.
+        </p>
+    </section>
+
+    <section id="encryption" class="doc-section">
+        <h2><span class="doc-number">4</span> End-to-end encryption</h2>
+        <p>
+            When you set up Onyx, your device creates a random 256-bit key. Everything in the "no (encrypted)" rows
+            above is encrypted with a key derived from it, using AES-256-GCM, before it leaves your device, and is only
+            decrypted on your devices. Each piece of data is bound to its place (your account, the device, the app and
+            the hour), so the server can't swap or replay it without your devices noticing. Apps are identified to the
+            server only by a keyed hash, which it can't turn back into the app's name.
+        </p>
+        <ul>
+            <li><b>Your passphrase</b> never leaves your device. The server stores your key only locked with it
+                (PBKDF2-HMAC-SHA256, 600,000 rounds, random salt). Your <b>recovery key</b> is the key itself, shown to
+                you once.</li>
+            <li><b>Friends:</b> the numbers you share are encrypted with a key only the two of you can compute (ECDH
+                P-256); you can compare "safety codes" to make sure nobody swapped keys.</li>
+            <li><b>Watches:</b> linking one hands it your key encrypted for the watch's own key (ECDH P-256); the
+                code you enter is that key's fingerprint, so you can be sure it reaches the watch you are holding.</li>
+            <li><b>Integrations:</b> the numbers for a program are encrypted with a key derived from a secret only you
+                and that program have; the server keeps a hash of its access token, never the secret.</li>
+            <li><b>On your devices</b> the key is kept in the system's secure storage (Android, Windows), in a file
+                only you can read (Linux), or in the browser's session storage, or its local storage if you choose
+                "stay unlocked".</li>
+        </ul>
+        <p>
+            What the server can still see: your account data, your devices, at which hours data was uploaded and how
+            many apps were used in them (not which ones or for how long), the size of what is stored, who your friends
+            and groups are, when your integrations published and were read, and what you show on the community page.
+            Badges and event results are worked out on your devices from your encrypted data; the server only learns
+            the result.
+        </p>
+        <p>
+            If you forget your passphrase and lose your recovery key, nobody, including the operator, can restore your
+            data.
+        </p>
+    </section>
+
+    <section id="recipients" class="doc-section">
+        <h2><span class="doc-number">5</span> Who receives data</h2>
+        <ul>
+            <li><b>The operator</b> of this server stores the data@(m_Info?.HostingLocation is { } location ? $", in {location}" : "").
+                Anyone the operator uses to host the server processes it on their behalf (Art. 28 GDPR).</li>
+            @if (m_Info?.SendsEmail == true)
+            {
+                <li><b>Email delivery:</b> confirmation and password reset emails are sent
+                    @(m_Info.EmailProvider is { } provider ? $"through {provider}" : "through an email delivery service")
+                    , which receives your email address and the email's content.</li>
+            }
+            <li><b>External logins:</b> if you sign in with Google, Microsoft or GitHub, that provider learns that you
+                signed in to this server, and sends it your email address.</li>
+            <li><b>Friends</b> you accept and <b>groups</b> you join see your user name and, encrypted for them, the
+                numbers you choose to share with your real name and profile picture (if you set them).</li>
+            <li><b>Integrations:</b> a program you give a key to receives the numbers you chose for it and decrypts
+                them itself. What it does with them is up to you and that program; delete the key to stop it.</li>
+            <li><b>Everyone signed in to this server</b> sees your user name and badges on the community page if you
+                choose to show them. Of events, they only see how many people take part, are on track, completed or
+                missed them, never who.</li>
+        </ul>
+        <p>Nothing is sold, used for advertising or shared with anyone else.</p>
+    </section>
+
+    <section id="transfers" class="doc-section">
+        <h2><span class="doc-number">6</span> Transfers outside the EU</h2>
+        <p>
+            Your encrypted data stays on this server. If the email delivery service or an external login provider is
+            located outside the European Union, data is transferred there only to the extent described in section 5,
+            on the basis of an adequacy decision of the European Commission (Art. 45 GDPR) or standard contractual
+            clauses (Art. 46(2)(c) GDPR).
+        </p>
+    </section>
+
+    <section id="retention" class="doc-section">
+        <h2><span class="doc-number">7</span> How long data is kept</h2>
+        <ul>
+            <li>Account, usage and settings: until you delete them. Removing a device deletes all data it uploaded;
+                deleting your account deletes everything, including friendships, groups you run and shared numbers.</li>
+            <li>Numbers shared with friends: 12 weeks, or until the friendship or group ends.</li>
+            <li>Integrations: until you delete the key; each new daily snapshot replaces the previous one.</li>
+            <li>Community page: your shown badges until you turn showing them off; your event results until you leave
+                the event, the operator deletes it, or you delete your account. Earned badges are kept, encrypted, in
+                your settings.</li>
+            <li>Linking a watch: the watch's public key and code stay in the server's memory for at most ten minutes
+                and are never written to disk.</li>
+            <li>Connection data: Onyx keeps IP addresses only in memory, for rate limiting, for about a minute. If the
+                operator runs a reverse proxy in front of the server that logs requests, those logs are kept only as
+                long as needed to keep the server secure.</li>
+            <li>Data from before end-to-end encryption was introduced is encrypted on your device the next time you
+                unlock Onyx, and the readable copy is then deleted from the server.</li>
+        </ul>
+    </section>
+
+    <section id="storage" class="doc-section">
+        <h2><span class="doc-number">8</span> Cookies and storage on your device</h2>
+        <p>
+            Onyx uses no tracking or advertising cookies. It stores only what it needs to work (Art. 5(3) ePrivacy
+            Directive, "strictly necessary"): your sign-in tokens, your theme and your encryption key (see
+            <a href="privacy#encryption">section 4</a>), in your browser's storage or the app's secure storage. The
+            apps also keep usage that couldn't be uploaded yet, until they can. Signing in with an external login sets
+            a short-lived cookie for that step. Signing out removes the tokens and the key.
+        </p>
+    </section>
+
+    <section id="permissions" class="doc-section">
+        <h2><span class="doc-number">9</span> Permissions of the apps</h2>
+        <p>Each app asks only for what its features need; the optional ones only when you turn the feature on.</p>
+        <ul>
+            <li><b>Android phone:</b>
+                <ul>
+                    <li>"Usage access", granted in the system settings: which apps were used, how often they were opened
+                        and how often the phone was unlocked, from the history Android keeps anyway.</li>
+                    <li>The list of apps on the home screen, to show their names and icons, and which apps are the home
+                        screen and the phone app, which are never counted as distractions.</li>
+                    <li>Notifications (optional): for reminders and focus mode.</li>
+                    <li>Accessibility service (optional, for Stay in control and for blocking apps in focus mode): Onyx
+                        is told only which app comes to the front, never what is on the screen, and shows its question or
+                        block screen over it.</li>
+                    <li>Internet access, to upload. Android's backup of the app is turned off, so your key never ends up
+                        in a cloud backup.</li>
+                </ul>
+            </li>
+            <li><b>Wear OS watch:</b> "usage access" like the phone, and internet access. It works without the phone app.</li>
+            <li><b>Windows:</b> the program in the foreground window and its icon, and how long keyboard and mouse were
+                idle. Optional: starting with Windows (an entry in your user's startup programs), notifications for
+                reminders, and minimising blocked programs in focus mode.</li>
+            <li><b>Linux agent:</b> the app in the foreground window, asked from the desktop (Hyprland, Sway, X11, or a
+                small GNOME Shell extension or KWin script it sets up when you ask it to), and whether you are idle or the
+                screen is locked; desktop notifications for reminders. It runs as a service of your user only.</li>
+            <li><b>Browser extension</b> (optional): the address of the active tab, reduced to the domain and handed only
+                to the Onyx app on the same computer, never sent to the internet by the extension. It can't run in
+                private windows.</li>
+            <li><b>Web app:</b> no permissions; it stores what is listed in <a href="privacy#storage">section 8</a>.</li>
+        </ul>
+    </section>
+
+    <section id="rights" class="doc-section">
+        <h2><span class="doc-number">10</span> Your rights</h2>
+        <p>You have the right to:</p>
+        <ul>
+            <li><b>access</b> your data (Art. 15 GDPR): the <a href="account/manage/personal-data">personal data report</a> shows
+                everything, as PDF;</li>
+            <li><b>rectification</b> (Art. 16): change your profile, app names and settings at any time;</li>
+            <li><b>erasure</b> (Art. 17): delete devices, website history or your whole account in the settings;</li>
+            <li><b>restriction of processing</b> (Art. 18) and <b>objection</b> (Art. 21) to processing based on
+                legitimate interest;</li>
+            <li><b>data portability</b> (Art. 20): download all your data as JSON from the personal data report;</li>
+            <li><b>withdraw your consent</b> at any time with effect for the future (Art. 7(3)): turn off website
+                recording, stop sharing, or delete your account;</li>
+            <li><b>lodge a complaint</b> with a supervisory authority (Art. 77), in particular in the EU member state
+                where you live or work, or where the operator is established.</li>
+        </ul>
+        <p>
+            For anything else, contact the operator
+            @if (m_Info?.ContactEmail is { } contact)
+            {
+                <span>at <a href="mailto:@contact">@contact</a></span>
+            }
+            .
+        </p>
+    </section>
+
+    <section id="other" class="doc-section">
+        <h2><span class="doc-number">11</span> Other information</h2>
+        <ul>
+            <li><b>Required data:</b> an email address and a password (or an external login) are needed for an account.
+                Collecting usage is the purpose of Onyx, but each device only collects once you set it up.</li>
+            <li><b>No automated decisions</b> or profiling within the meaning of Art. 22 GDPR take place.</li>
+            <li><b>Children:</b> if you are under 16, please use Onyx only with the consent of a parent or guardian
+                (Art. 8 GDPR).</li>
+            <li><b>Changes:</b> when this policy changes in a way that matters, it gets a new version and you are asked
+                to agree again before you continue.</li>
+        </ul>
+    </section>
+</article>
+</div>
+
+@code {
+    private static readonly (string Id, string Title)[] s_Sections =
+    [
+        ("controller", "Who is responsible"), ("overview", "In short"), ("data", "What is processed, why, and on what legal basis"),
+        ("encryption", "End-to-end encryption"), ("recipients", "Who receives data"), ("transfers", "Transfers outside the EU"),
+        ("retention", "How long data is kept"), ("storage", "Cookies and storage on your device"),
+        ("permissions", "Permissions of the apps"), ("rights", "Your rights"), ("other", "Other information")
+    ];
+
+    private ServerInfoDto? m_Info;
+
+    protected override async Task OnInitializedAsync() => m_Info = await ServerSettings.GetInfoAsync();
+}

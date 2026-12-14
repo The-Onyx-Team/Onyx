@@ -1,0 +1,210 @@
+@page "/reports"
+@using System.Globalization
+@using System.Text
+@using Onyx.App.Shared.Services.Dashboard
+@using Onyx.App.Shared.Services.Documents
+@using Onyx.App.Shared.Components.Reports
+@using Onyx.App.Shared.Services.Usage
+@using Onyx.Data.ApiSchema
+@layout AppLayout
+@attribute [Authorize]
+@inject IReportService ReportService
+@inject ClientTimeZone ClientTimeZone
+@inject IFileSaver FileSaver
+@inject ISnackbar Snackbar
+
+<PageTitle>Weekly report · Onyx</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="py-4">
+    <ReportTabs/>
+    <div class="d-flex flex-wrap align-center gap-2 mb-4 no-print">
+        <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" OnClick="() => MoveAsync(-1)" Disabled="m_Loading"
+                       aria-label="Previous week"/>
+        <MudText Typo="Typo.h6" Style="min-width: 260px; text-align: center">@WeekText</MudText>
+        <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" OnClick="() => MoveAsync(1)"
+                       Disabled="@(m_Loading || m_WeekStart >= ThisWeek)" aria-label="Next week"/>
+        @if (m_WeekStart != ThisWeek)
+        {
+            <MudButton Variant="Variant.Text" OnClick="() => ShowAsync(ThisWeek)" Disabled="m_Loading">This week</MudButton>
+        }
+        <MudSpacer/>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Outlined.PictureAsPdf" OnClick="DownloadPdfAsync"
+                   Disabled="@(m_Report is null || m_Loading || m_Exporting)">@(m_Exporting ? "Creating…" : "PDF")</MudButton>
+    </div>
+
+    @if (m_Loading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2"/>
+        <MudText Typo="Typo.body2" Class="no-print">Building the report…</MudText>
+    }
+    else if (m_Error is not null)
+    {
+        <MudAlert Severity="Severity.Error">@m_Error</MudAlert>
+    }
+    else if (m_Report is { } report)
+    {
+        <div class="report-sheet">
+            <div class="report-header mb-4">
+                <img src="_content/Onyx.App.Shared/img/Icon.png" alt="" width="44" height="44" style="height: 44px" class="mr-3"/>
+                <div>
+                    <MudText Typo="Typo.h5" Style="font-weight: 700">Weekly report</MudText>
+                    <MudText Typo="Typo.body2" Class="report-muted">@WeekText</MudText>
+                </div>
+                <div class="report-lock" title="Built on this device from your encrypted data">
+                    <MudIcon Icon="@Icons.Material.Outlined.Lock" Size="Size.Small"/> end-to-end encrypted
+                </div>
+            </div>
+
+            @if (report.Total == TimeSpan.Zero)
+            {
+                <MudText>No usage was recorded in this week.</MudText>
+            }
+            else
+            {
+                @if (report.ChartError is not null)
+                {
+                    <MudAlert Severity="Severity.Warning" Class="mb-4" Dense="true">@report.ChartError</MudAlert>
+                }
+
+                <MudGrid Spacing="2" Class="mb-4 report-section">
+                    <MudItem xs="6" md="3">
+                        <div class="report-stat">
+                            <MudText Typo="Typo.caption">Screen time</MudText>
+                            <MudText Typo="Typo.h5" Style="font-weight: 700">@UsageSummary.Format(report.Total)</MudText>
+                            <MudText Typo="Typo.body2">@Change(report.Total, report.PreviousTotal) vs. the week before</MudText>
+                        </div>
+                    </MudItem>
+                    <MudItem xs="6" md="3">
+                        <div class="report-stat">
+                            <MudText Typo="Typo.caption">Per day</MudText>
+                            <MudText Typo="Typo.h5" Style="font-weight: 700">@UsageSummary.Format(report.DailyAverage)</MudText>
+                            <MudText Typo="Typo.body2">on average</MudText>
+                        </div>
+                    </MudItem>
+                    <MudItem xs="6" md="3">
+                        <div class="report-stat">
+                            <MudText Typo="Typo.caption">Busiest day</MudText>
+                            <MudText Typo="Typo.h5" Style="font-weight: 700">@report.BusiestDay</MudText>
+                            <MudText Typo="Typo.body2">@UsageSummary.Format(report.BusiestDayTime)</MudText>
+                        </div>
+                    </MudItem>
+                    <MudItem xs="6" md="3">
+                        <div class="report-stat">
+                            <MudText Typo="Typo.caption">Most used</MudText>
+                            <MudText Typo="Typo.h5" Style="font-weight: 700; overflow-wrap: anywhere">@report.Apps.FirstOrDefault()?.Name</MudText>
+                            <MudText Typo="Typo.body2">@UsageSummary.Format(report.Apps.FirstOrDefault()?.Time ?? TimeSpan.Zero)</MudText>
+                        </div>
+                    </MudItem>
+                </MudGrid>
+
+                <ReportChart Report="report" Key="daily" Title="Every day"
+                             Caption="Screen time per day, split by device."/>
+
+                <ReportChart Report="report" Key="apps" Title="Top apps"
+                             Caption="This week compared with the week before."/>
+
+                <MudGrid Spacing="3">
+                    <MudItem xs="12" md="5">
+                        <ReportChart Report="report" Key="categories" Title="Categories"/>
+                    </MudItem>
+                    <MudItem xs="12" md="7">
+                        <ReportChart Report="report" Key="trend" Title="Trend"
+                                     Caption="@($"Screen time per week over the last {WeeklyReportDto.TrendWeeks} weeks (labels: Monday of each week).")"/>
+                        <div class="report-section">
+                            <MudText Typo="Typo.body2" Class="mt-2">@TrendText(report)</MudText>
+                        </div>
+                    </MudItem>
+                </MudGrid>
+
+                <ReportChart Report="report" Key="heatmap" Title="When"
+                             Caption="Minutes of use per hour of the day."/>
+
+                <MudText Typo="Typo.h6" Class="mt-6 mb-2" Style="font-weight: 700">Devices</MudText>
+                @foreach (var device in report.Devices)
+                {
+                    <div class="report-section mb-4">
+                        <MudText Typo="Typo.subtitle1" Style="font-weight: 600">
+                            @device.Name: @UsageSummary.Format(device.Time)
+                            <span class="report-muted" style="font-weight: 400">(@Change(device.Time, device.PreviousTime) vs. the week before)</span>
+                        </MudText>
+                        <ReportChart Report="report" Key="@($"device-{device.Id}")"/>
+                    </div>
+                }
+            }
+        </div>
+    }
+</MudContainer>
+
+@code {
+    private DateOnly m_WeekStart;
+    private DateOnly m_Today;
+    private TimeZoneInfo m_Zone = TimeZoneInfo.Local;
+    private WeeklyReportDto? m_Report;
+    private bool m_Loading = true;
+    private bool m_Exporting;
+    private string? m_Error;
+
+    private DateOnly ThisWeek => m_Today.AddDays(-(((int)m_Today.DayOfWeek + 6) % 7));
+
+    private string WeekText => m_WeekStart == default ? "" : Weeks.LongLabel(m_WeekStart);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        // The viewer's zone decides where days and weeks begin; it needs JS interop.
+        m_Zone = await ClientTimeZone.GetAsync();
+        m_Today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, m_Zone));
+        await ShowAsync(ThisWeek);
+    }
+
+    private Task MoveAsync(int weeks) => ShowAsync(m_WeekStart.AddDays(7 * weeks));
+
+    private async Task ShowAsync(DateOnly weekStart)
+    {
+        m_WeekStart = weekStart;
+        m_Loading = true;
+        m_Error = null;
+        StateHasChanged();
+        try
+        {
+            m_Report = await ReportService.GetWeeklyReportAsync(weekStart, m_Zone);
+        }
+        catch (Exception e)
+        {
+            m_Report = null;
+            m_Error = $"Could not load the report: {e.Message}";
+        }
+        finally
+        {
+            m_Loading = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>The report as an A4 PDF, drawn on this device (the page is its preview).</summary>
+    private async Task DownloadPdfAsync()
+    {
+        m_Exporting = true;
+        try
+        {
+            var pdf = await ReportService.GetWeeklyReportPdfAsync(m_WeekStart, m_Zone);
+            var week = System.Globalization.ISOWeek.GetWeekOfYear(m_WeekStart.ToDateTime(TimeOnly.MinValue));
+            await FileSaver.SaveAsync($"onyx-report-{System.Globalization.ISOWeek.GetYear(m_WeekStart.ToDateTime(TimeOnly.MinValue))}-W{week:00}.pdf",
+                "application/pdf", pdf);
+        }
+        catch (Exception e)
+        {
+            Snackbar.Add($"The PDF could not be created: {e.Message}", Severity.Error);
+        }
+        finally
+        {
+            m_Exporting = false;
+        }
+    }
+
+    private static string Change(TimeSpan current, TimeSpan previous) => ReportText.Change(current, previous);
+
+    private static string TrendText(WeeklyReportDto report) => ReportText.Trend(report);
+}

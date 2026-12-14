@@ -1,224 +1,467 @@
 @page "/home"
+@using Onyx.App.Shared.Services.Dashboard
 @using Onyx.App.Shared.Services.Usage
 @using Onyx.Data.ApiSchema
 @layout AppLayout
 @inject IDeviceManager DeviceManager
-@inject IUsageDataService UsageManager
+@inject IUsageDataService UsageService
+@using Onyx.App.Shared.Services.Goals
+@using Onyx.App.Shared.Services.Social
+@inject AppCatalog Catalog
+@inject GoalService Goals
+@inject SocialService Social
+@inject Onyx.App.Shared.Services.Integrations.IntegrationService Integrations
+@inject ClientTimeZone ClientTimeZone
+@inject VaultService Vault
 
-<MudContainer xmlns="http://www.w3.org/1999/html" Style="padding: 2vw">
-    <MudGrid>
-        <MudItem xs="12" sm="6" md="4">
-            <MudDatePicker Label="Filter"
-                           Editable="true"
-                           Date="m_Date"
-                           DateChanged="OnDateChanged"
-                           Mask="@(new DateMask("dd.MM.yyyy"))"
-                           DateFormat="dd.MM.yyyy"
-                           Placeholder="de-AT Date"
-                           Variant="Variant.Filled"
-                           Style="width: 100%;" />
-        </MudItem>
-        <MudItem xs="12" sm="6" md="4">
-            <MudSelect T="DeviceDto" Label="Device"
-                       @bind-Value="SelectedDevice"
-                       Variant="Variant.Filled"
-                       Style="width: 100%;">
-                <MudSelectItem Value="@(default(DeviceDto))">None</MudSelectItem>
+<PageTitle>Dashboard</PageTitle>
 
-                @if (m_Devices is not null)
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-4">
+    @* Controls of the same height on one line, wrapping on narrow screens. *@
+    <div class="d-flex flex-wrap align-start gap-3 mb-4 dashboard-filters">
+        <MudToggleGroup T="DashboardRange" Value="m_Range" ValueChanged="OnRangeChanged" Color="Color.Primary"
+                        SelectedClass="mud-theme-primary" Outlined="true" Delimiters="true" Size="Size.Medium"
+                        Class="dashboard-range">
+            <MudToggleItem Value="DashboardRange.Day" Text="Day"/>
+            <MudToggleItem Value="DashboardRange.Week" Text="Week"/>
+            <MudToggleItem Value="DashboardRange.Month" Text="Month"/>
+        </MudToggleGroup>
+        <div class="dashboard-filter">
+            <MudDatePicker Label="Date" Date="m_Anchor" DateChanged="OnDateChanged" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" DateFormat="dd.MM.yyyy" MaxDate="m_Today"/>
+        </div>
+        <div class="dashboard-filter">
+            <MudSelect T="int" Label="Device" Value="@(m_DeviceId ?? 0)" ValueChanged="@(id => OnDeviceChanged(id == 0 ? null : id))"
+                       Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem T="int" Value="0">All devices</MudSelectItem>
+                @foreach (var device in m_Devices)
                 {
-                    @foreach (var device in m_Devices.Result)
-                    {
-                        <MudSelectItem Value="device">@device.Name</MudSelectItem>
-                    }
+                    <MudSelectItem T="int" Value="device.Id">@device.Name</MudSelectItem>
                 }
             </MudSelect>
-        </MudItem>
-    </MudGrid>
-    
+        </div>
+    </div>
 
-    <br/>
-
-    @if (!m_DeviceSelected && m_Devices != null)
+    @if (m_Error is not null)
     {
-        <MudText Typo="Typo.h6">Device Usage Distribution</MudText>
-        <br />
-        <MudGrid Gutter="3">
-            @foreach (var device in m_Devices.Result)
+        <MudAlert Severity="Severity.Error" Class="mb-4">@m_Error</MudAlert>
+    }
+
+    @if (m_Goals is { Count: > 0 } goals)
+    {
+        <div class="goal-strip mb-4">
+            @foreach (var goal in goals)
             {
-                <MudItem xs="12" sm="6" md="3">
-                    <MudPaper Elevation="2" Class="pa-4">
-                        <MudText Typo="Typo.subtitle2">@device.Name</MudText>
-                        <MudText Typo="Typo.body1">33%</MudText>
-                        <MudProgressLinear Color="Color.Tertiary" Value="33" />
+                <a class="goal-chip @(goal.OnTrack ? "on-track" : "off-track")" href="/goals">
+                    <div class="goal-chip-title">@goal.Title</div>
+                    <div class="goal-chip-meter">
+                        <MudProgressLinear Value="@(Math.Min(goal.Ratio, 1) * 100)" Rounded="true" Size="Size.Small"
+                                           Color="@(goal.OnTrack ? Color.Success : Color.Warning)"/>
+                    </div>
+                    <div class="goal-chip-numbers">
+                        <span>@UsageSummary.Format(goal.Current) of @UsageSummary.Format(goal.Target)</span>
+                        @if (goal.Streak > 0)
+                        {
+                            <span class="streak" title="Streak">🔥 @goal.Streak</span>
+                        }
+                    </div>
+                </a>
+            }
+        </div>
+    }
+
+    @if (m_Summary is null)
+    {
+        <MudProgressLinear Indeterminate="true"/>
+    }
+    else if (m_Summary.Total == TimeSpan.Zero)
+    {
+        <MudPaper Class="pa-6" Elevation="1">
+            <MudText Typo="Typo.h6">No usage recorded for @PeriodText</MudText>
+            @if (m_Devices.Count == 0)
+            {
+                <MudText Class="mt-2">
+                    Data appears here once a device uploads it. Install Onyx on your phone or computer and sign in.
+                    <MudLink Href="/downloads">Downloads</MudLink>
+                </MudText>
+            }
+        </MudPaper>
+    }
+    else
+    {
+        <MudGrid Spacing="3">
+            <MudItem xs="12" sm="@TileWidth">
+                <MudPaper Class="pa-4" Elevation="1" Style="height: 100%">
+                    <MudText Typo="Typo.caption">Screen time, @PeriodText</MudText>
+                    <MudText Typo="Typo.h4">@UsageSummary.Format(m_Summary.Total)</MudText>
+                    @if (m_Summary.Range != DashboardRange.Day)
+                    {
+                        <MudText Typo="Typo.body2">@UsageSummary.Format(m_Summary.Total / ElapsedDays) per day on average</MudText>
+                    }
+                </MudPaper>
+            </MudItem>
+            <MudItem xs="12" sm="@TileWidth">
+                <MudPaper Class="pa-4" Elevation="1" Style="height: 100%">
+                    <MudText Typo="Typo.caption">Most used</MudText>
+                    <MudText Typo="Typo.h5">@m_Summary.Apps[0].Name</MudText>
+                    <MudText Typo="Typo.body2">@UsageSummary.Format(m_Summary.Apps[0].Time) (@m_Summary.Apps[0].Share.ToString("P0"))</MudText>
+                </MudPaper>
+            </MudItem>
+            <MudItem xs="12" sm="@TileWidth">
+                <MudPaper Class="pa-4" Elevation="1" Style="height: 100%">
+                    <MudText Typo="Typo.caption">Apps used</MudText>
+                    <MudText Typo="Typo.h4">@m_Summary.Apps.Count</MudText>
+                    <MudText Typo="Typo.body2">on @m_Summary.Devices.Count device(s)</MudText>
+                </MudPaper>
+            </MudItem>
+            @if (ShowOpens)
+            {
+                <MudItem xs="12" sm="@TileWidth">
+                    <MudPaper Class="pa-4" Elevation="1" Style="height: 100%">
+                        @if (m_Summary.Unlocks > 0)
+                        {
+                            <MudText Typo="Typo.caption">Unlocks</MudText>
+                            <MudText Typo="Typo.h4">@m_Summary.Unlocks</MudText>
+                            <MudText Typo="Typo.body2">
+                                @(m_Summary.Range != DashboardRange.Day ? $"{m_Summary.Unlocks / ElapsedDays} per day, " : "")@m_Summary.Opens app opens
+                            </MudText>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.caption">App opens</MudText>
+                            <MudText Typo="Typo.h4">@m_Summary.Opens</MudText>
+                            <MudText Typo="Typo.body2">times an app was brought to the front</MudText>
+                        }
                     </MudPaper>
                 </MudItem>
             }
-        </MudGrid>
-        <MudDivider Class="my-4" />
-    }
 
-    
-
-    <MudText Typo="Typo.h6">Reports</MudText>
-    <br/>
-    <MudGrid Gutter="3">
-
-        <MudItem xs="12" md="6">
-            <MudPaper Elevation="3" Class="pa-4 mud-theme-dark">
-                <MudText Typo="Typo.h6">Usage</MudText>
-                <br/>
-                <MudPaper Class="doc-section-component-container">
+            <MudItem xs="12" md="8">
+                <MudPaper Class="pa-4" Elevation="1" Style="height: 100%">
+                    <MudText Typo="Typo.h6">@(m_Summary.Range == DashboardRange.Day ? "By hour (minutes)" : "By day (hours)")</MudText>
                     <MudChart ChartType="ChartType.StackedBar"
-                              ChartSeries="@_weeklyAppData"
+                              ChartSeries="@m_ChartSeries"
+                              XAxisLabels="@m_Summary.PeriodLabels"
                               LegendPosition="Position.Bottom"
-                              XAxisLabels="@_xAxisDays"
-                              Width="auto"
-                              Height="38vh"
-                              AxisChartOptions="_axisChartOptions"
-                              ChartOptions="@(new() { ChartPalette = ["#9D4D27", "#C58848", "#494C3B"] })"
-                              style="pointer-events: none;">
-                    </MudChart>
+                              Width="100%" Height="320px"
+                              ChartOptions="@m_ChartOptions"
+                              AxisChartOptions="@(new AxisChartOptions { StackedBarWidthRatio = 0.6 })"/>
                 </MudPaper>
-            </MudPaper>
-        </MudItem>
-        
-        <MudItem xs="12" md="6">
-            <MudPaper Elevation="3" Class="pa-4 mud-theme-dark">
-                <MudText Typo="Typo.h6">Top Categories</MudText>
-                <br/>
-                <MudTable Items="_appRanking">
-                    <HeaderContent>
-                        <MudTh>Rank</MudTh>
-                        <MudTh>App</MudTh>
-                    </HeaderContent>
-                    <RowTemplate>
-                        <MudTd DataLabel="Rank">@context.Key</MudTd>
-                        <MudTd DataLabel="App Name">@context.Value</MudTd>
-                    </RowTemplate>
-                </MudTable>
-            </MudPaper>
-        </MudItem>
+            </MudItem>
 
-        <MudItem xs="12" md="6">
-            <MudPaper Elevation="3" Class="pa-4 mud-theme-dark">
-                <MudText Typo="Typo.h6">Usage Distribution</MudText>
-                <br/>
-                <MudPaper Class="pa-4">
+            <MudItem xs="12" md="4">
+                <MudPaper Class="pa-4" Elevation="1" Style="height: 100%">
+                    <MudText Typo="Typo.h6">Categories</MudText>
                     <MudChart ChartType="ChartType.Donut"
-                              Width="auto"
-                              Height="25vh"
-                              InputData="@_todaysAppData"
-                              InputLabels="@_labels"
-                              style="pointer-events: none;"
-                              ChartOptions="@(new() { ChartPalette = ["#9D4D27", "#C58848", "#494C3B"] })">
-                    </MudChart>
+                              InputData="@m_Summary.Categories.Select(c => c.Time.TotalHours).ToArray()"
+                              InputLabels="@m_Summary.Categories.Select(c => $"{c.Name} ({c.Share:P0})").ToArray()"
+                              LegendPosition="Position.Bottom"
+                              ChartOptions="@m_DonutOptions"
+                              Width="100%" Height="260px"/>
                 </MudPaper>
-            </MudPaper>
-        </MudItem>
+            </MudItem>
 
-        <MudItem xs="12" md="6">
-            <MudPaper Elevation="3" Class="pa-4 mud-theme-dark">
-                <MudText Typo="Typo.h6">Progress</MudText>
-                <br/>
-                <MudPaper Class="doc-section-component-container">
-                    <MudChart ChartType="ChartType.Line"
-                              ChartSeries="@_monthlyAppData"
-                              XAxisLabels="@_xAxisMonths"
-                              ChartOptions="@(new() { ChartPalette = ["#9D4D27", "#C58848", "#494C3B"] })"
-                              Width="auto"
-                              style="pointer-events: none;"
-                              Height="30vh"/>
+            <MudItem xs="12" md="8">
+                <MudPaper Class="pa-4" Elevation="1" Style="height: 100%">
+                    <div class="d-flex align-center justify-space-between mb-2">
+                        <MudText Typo="Typo.h6">Apps</MudText>
+                        <MudLink Href="/settings#apps" Typo="Typo.body2">Rename, merge or hide apps</MudLink>
+                    </div>
+                    <MudTextField T="string" @bind-Value="m_AppFilter" Placeholder="Search apps or categories" Immediate="true"
+                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2 table-search"/>
+                    <MudTable Items="FilteredApps" Dense="true" Hover="true" Elevation="0" RowsPerPage="10">
+                        <HeaderContent>
+                            <MudTh>App</MudTh>
+                            <MudTh>Category</MudTh>
+                            <MudTh Style="text-align: right">Time</MudTh>
+                            @if (ShowOpens)
+                            {
+                                <MudTh Style="text-align: right">Opens</MudTh>
+                            }
+                            <MudTh Style="width: 30%">Share</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="App">
+                                <div class="app-name-cell">
+                                    <AppIcon Src="@m_Icons.GetValueOrDefault(context.AppId)" Name="@context.Name"/>
+                                    <span>@context.Name</span>
+                                </div>
+                            </MudTd>
+                            <MudTd DataLabel="Category">@(context.Category ?? "-")</MudTd>
+                            <MudTd DataLabel="Time" Style="text-align: right">@UsageSummary.Format(context.Time)</MudTd>
+                            @if (ShowOpens)
+                            {
+                                <MudTd DataLabel="Opens" Style="text-align: right">@(context.Opens > 0 ? context.Opens.ToString() : "–")</MudTd>
+                            }
+                            <MudTd DataLabel="Share">
+                                <MudProgressLinear Color="Color.Primary" Value="@(context.Share * 100)"/>
+                            </MudTd>
+                        </RowTemplate>
+                        <PagerContent>
+                            <MudTablePager HideRowsPerPage="true"/>
+                        </PagerContent>
+                    </MudTable>
                 </MudPaper>
-            </MudPaper>
-        </MudItem>
-    </MudGrid>
-    
+            </MudItem>
+
+            <MudItem xs="12" md="4">
+                <MudPaper Class="pa-4" Elevation="1" Style="height: 100%">
+                    <MudText Typo="Typo.h6" Class="mb-2">Devices</MudText>
+                    @foreach (var device in m_Summary.Devices)
+                    {
+                        <div class="mb-3">
+                            <MudText Typo="Typo.body2">@device.Name: @UsageSummary.Format(device.Time) (@device.Share.ToString("P0"))</MudText>
+                            <MudProgressLinear Color="Color.Tertiary" Value="@(device.Share * 100)"/>
+                        </div>
+                    }
+                </MudPaper>
+            </MudItem>
+
+            @if (m_Summary.Websites.Count > 0)
+            {
+                <MudItem xs="12">
+                    <MudPaper Class="pa-4" Elevation="1">
+                        <MudText Typo="Typo.h6">Websites</MudText>
+                        <MudText Typo="Typo.body2" Class="mb-2">
+                            @UsageSummary.Format(m_Summary.WebsiteTime) in browsers on devices that record websites.
+                            <MudLink Href="/settings#websites" Typo="Typo.body2">Categories, apps and excluded websites</MudLink>
+                        </MudText>
+                        <MudTextField T="string" @bind-Value="m_WebsiteFilter" Placeholder="Search websites or categories" Immediate="true"
+                                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2 table-search"/>
+                        <MudTable Items="FilteredWebsites" Dense="true" Hover="true" Elevation="0" RowsPerPage="10">
+                            <HeaderContent>
+                                <MudTh>Website</MudTh>
+                                <MudTh>Category</MudTh>
+                                <MudTh Style="text-align: right">Time</MudTh>
+                                @if (ShowOpens)
+                                {
+                                    <MudTh Style="text-align: right">Visits</MudTh>
+                                }
+                                <MudTh Style="width: 30%">Share</MudTh>
+                            </HeaderContent>
+                            <RowTemplate>
+                                <MudTd DataLabel="Website">@context.Name</MudTd>
+                                <MudTd DataLabel="Category">@(context.Category ?? "-")</MudTd>
+                                <MudTd DataLabel="Time" Style="text-align: right">@UsageSummary.Format(context.Time)</MudTd>
+                                @if (ShowOpens)
+                                {
+                                    <MudTd DataLabel="Visits" Style="text-align: right">@(context.Opens > 0 ? context.Opens.ToString() : "–")</MudTd>
+                                }
+                                <MudTd DataLabel="Share">
+                                    <MudProgressLinear Color="Color.Secondary" Value="@(context.Share * 100)"/>
+                                </MudTd>
+                            </RowTemplate>
+                            <PagerContent>
+                                <MudTablePager HideRowsPerPage="true"/>
+                            </PagerContent>
+                        </MudTable>
+                    </MudPaper>
+                </MudItem>
+            }
+
+        </MudGrid>
+    }
 </MudContainer>
 
-
-
 @code {
-    private DateTime? m_Date = DateTime.Today;
-    
-    private bool m_DeviceSelected;
-    private Task<List<DeviceDto>>? m_Devices;
-    private DeviceDto? m_SelectedDevice;
+    private DashboardRange m_Range = DashboardRange.Day;
+    private DateTime? m_Anchor;
+    private DateTime m_Today = DateTime.Today;
+    private int? m_DeviceId;
+    private TimeZoneInfo m_Zone = TimeZoneInfo.Local;
 
-    private Task<List<UsageDto>>? m_Usage;
+    private List<DeviceDto> m_Devices = [];
+    private UsageSummary? m_Summary;
+    private List<ChartSeries> m_ChartSeries = [];
+    // No tooltips: MudBlazor's tooltip shows a bare number, is first drawn with an invalid size (a flicker) and
+    // stays on touch screens, where a tap never ends with the pointer leaving the chart. The legend, the axis and the
+    // tables below carry the same information.
+    private ChartOptions m_ChartOptions = new() { ShowToolTips = false };
+    private ChartOptions m_DonutOptions = new() { ShowToolTips = false };
+    private Dictionary<int, string> m_Icons = new();
+    private List<GoalProgress>? m_Goals;
+    private string? m_Error;
+    private string? m_AppFilter;
+    private string? m_WebsiteFilter;
 
-    protected override async Task OnInitializedAsync()
+    private IEnumerable<AppTotal> FilteredApps => (m_Summary?.Apps ?? [])
+        .Where(a => Matches(m_AppFilter, a.Name, a.Category));
+
+    private IEnumerable<NamedTotal> FilteredWebsites => (m_Summary?.Websites ?? [])
+        .Where(w => Matches(m_WebsiteFilter, w.Name, w.Category));
+
+    private static bool Matches(string? filter, string name, string? category) =>
+        string.IsNullOrWhiteSpace(filter)
+        || name.Contains(filter.Trim(), StringComparison.CurrentCultureIgnoreCase)
+        || (category?.Contains(filter.Trim(), StringComparison.CurrentCultureIgnoreCase) ?? false);
+
+    /// <summary>Days of the period up to today, for the daily average of a period that is still running.</summary>
+    private int ElapsedDays => m_Summary is null
+        ? 1
+        : Math.Clamp((int)(m_Today - m_Summary.LocalStart).TotalDays + 1, 1, m_Summary.PeriodLabels.Length);
+
+    /// <summary>Opens and unlocks are shown once any device has recorded them for the period.</summary>
+    private bool ShowOpens => m_Summary is { } s && (s.Opens > 0 || s.Unlocks > 0);
+
+    private int TileWidth => ShowOpens ? 3 : 4;
+
+    private string PeriodText => m_Summary is null
+        ? ""
+        : m_Summary.Range switch
+        {
+            DashboardRange.Day => m_Summary.LocalStart == m_Today ? "today" : m_Summary.LocalStart.ToString("dddd, dd.MM.yyyy"),
+            DashboardRange.Week => Weeks.LongLabel(DateOnly.FromDateTime(m_Summary.LocalStart)),
+            _ => m_Summary.LocalStart.ToString("MMMM yyyy")
+        };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        m_Devices = DeviceManager.GetDevices();
-        await LoadUsageAsync();
+        if (!firstRender)
+            return;
+
+        // The time zone comes from the browser, which needs JS interop, so loading starts after the first render.
+        m_Zone = await ClientTimeZone.GetAsync();
+        m_Today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, m_Zone).Date;
+        m_Anchor = m_Today;
+
+        try
+        {
+            m_Devices = await DeviceManager.GetDevices();
+        }
+        catch (Exception e)
+        {
+            m_Error = $"Could not load devices: {e.Message}";
+        }
+
+        await LoadIconsAsync();
+        await LoadAsync();
+        await LoadGoalsAsync();
+        // Friends see the numbers as of the last time the user opened Onyx.
+        _ = PublishAsync();
     }
 
-    private DeviceDto? SelectedDevice
+    private async Task LoadGoalsAsync()
     {
-        get => m_SelectedDevice;
-        set
+        try
         {
-            m_SelectedDevice = value;
-            m_DeviceSelected = value is not null;
+            m_Goals = await Goals.EvaluateAsync(m_Zone, DateOnly.FromDateTime(m_Today));
+            StateHasChanged();
+        }
+        catch (Exception)
+        {
+            // Goals are a summary; the dashboard works without them.
         }
     }
-    
-    private async Task OnDateChanged(DateTime? newDate)
+
+    private async Task PublishAsync()
     {
-        if (newDate.HasValue)
+        try
         {
-            m_Date = newDate.Value;
-            await LoadUsageAsync();
+            await Social.PublishAsync(m_Zone, DateOnly.FromDateTime(m_Today));
+        }
+        catch (Exception)
+        {
+            // Sent again next time.
+        }
+
+        try
+        {
+            await Integrations.PublishDueAsync(m_Zone);
+        }
+        catch (Exception)
+        {
+            // Integrations read the previous snapshot until the next time.
         }
     }
-    
-    private Task LoadUsageAsync()
-    {
-        var date = m_Date ?? DateTime.Today;
-        var start = date.Date;
-        DateTime end;
-        if (date.Date == DateTime.Today)
-            end = DateTime.Now;
-        else
-            end = date.Date.AddDays(1).AddTicks(-1);
 
-        m_Usage = UsageManager.GetUsageDataAsync(start, end);
-        
-        return m_Usage;
+    private async Task OnRangeChanged(DashboardRange range)
+    {
+        m_Range = range;
+        await LoadAsync();
     }
-    
-    //bar
-    private readonly AxisChartOptions _axisChartOptions = new() { StackedBarWidthRatio = 0.5};
 
-
-    private readonly List<ChartSeries> _weeklyAppData =
-    [
-        new() { Name = "Instagram", Data = [40, 20, 25, 27, 46, 60, 48] },
-        new() { Name = "TikTok", Data = [19, 24, 35, 13, 28, 15, 13] },
-        new() { Name = "YouTube", Data = [8, 6, 11, 13, 4, 16, 10] }
-    ];
-    private readonly string[] _xAxisDays = { "Mo, 05.05.", "Di, 06.05.", "Mi, 07.05.", "Do, 08.05.", "Fr, 09.05.", "Sa, 10.05.", "So, 11.05."};
-    
-    //Donut
-    private readonly double[] _todaysAppData = { 50, 25, 20};
-    private readonly string[] _labels = { "Instagram", "TikTok", "YouTube" };
-    
-    //Line
-    private readonly List<ChartSeries> _monthlyAppData =
-    [
-        new() { Name = "Instagram", Data = [40, 20, 25, 27, 46, 60, 48] },
-        new() { Name = "TikTok", Data = [19, 24, 35, 13, 28, 15, 13] },
-        new() { Name = "YouTube", Data = [8, 6, 11, 13, 4, 16, 10] }
-    ];
-    private readonly string[] _xAxisMonths = { "Jan", "Feb", "Mar", "Apr", "May", "June", "July"};
-    
-    //List
-    Dictionary<string, string> _appRanking = new Dictionary<string, string>
+    private async Task OnDateChanged(DateTime? date)
     {
-        { "1.", "Instagram" },
-        { "2.", "WhatsApp" },
-        { "3.", "TikTok" },
-        { "4.", "YouTube" },
-        { "5.", "Snapchat" }
-    };
+        m_Anchor = date ?? m_Today;
+        await LoadAsync();
+    }
+
+    private async Task OnDeviceChanged(int? deviceId)
+    {
+        m_DeviceId = deviceId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var (localStart, localEnd) = UsageSummary.Period(m_Anchor ?? m_Today, m_Range);
+        var (utcStart, utcEnd) = UsageSummary.ToUtc(localStart, localEnd, m_Zone);
+
+        try
+        {
+            // One hour of margin on both ends for zones with a non-whole-hour offset.
+            var (usage, unlocks) = await UsageService.GetUsageAndUnlocksAsync(utcStart.AddHours(-1), utcEnd.AddHours(1), m_DeviceId);
+            m_Summary = UsageSummary.Create(usage, localStart, localEnd, m_Range, m_Zone, unlocks);
+            // Hours of a single day are short, so the day view counts minutes. MudBlazor's tick step is an integer.
+            var scale = m_Range == DashboardRange.Day ? 60 : 1;
+            m_ChartSeries = m_Summary.Series
+                .Select(s => new ChartSeries { Name = s.Name, Data = s.Hours.Select(h => Math.Round(h * scale, 1)).ToArray() })
+                .ToList();
+            var highest = m_ChartSeries.Count == 0
+                ? 0
+                : Enumerable.Range(0, m_Summary.PeriodLabels.Length).Max(i => m_ChartSeries.Sum(c => c.Data[i]));
+            m_ChartOptions = new ChartOptions
+            {
+                YAxisTicks = NiceStep(highest), YAxisLines = true, ChartPalette = Onyx.App.Shared.Services.Reports.ReportCharts.Series,
+                ShowToolTips = false
+            };
+            m_DonutOptions = new ChartOptions { ChartPalette = await CategoryPaletteAsync(m_Summary.Categories), ShowToolTips = false };
+            m_Error = null;
+        }
+        catch (Exception e)
+        {
+            m_Error = $"Could not load usage: {e.Message}";
+            m_Summary = UsageSummary.Create([], localStart, localEnd, m_Range, m_Zone);
+        }
+
+        StateHasChanged();
+    }
+
+    /// <summary>The user's category colours, in the order of the chart; others get the series colours.</summary>
+    private async Task<string[]> CategoryPaletteAsync(IReadOnlyList<NamedTotal> categories)
+    {
+        var colors = (await Vault.GetSettingsAsync()).Categories
+            .GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Color, StringComparer.OrdinalIgnoreCase);
+        var series = 0;
+        return categories
+            .Select(c => colors.GetValueOrDefault(c.Name)
+                         ?? Onyx.App.Shared.Services.Reports.ReportCharts.Series[series++ % Onyx.App.Shared.Services.Reports.ReportCharts.Series.Length])
+            .ToArray();
+    }
+
+    /// <summary>Tick step giving about four to eight grid lines.</summary>
+    private static int NiceStep(double highest)
+    {
+        foreach (var step in new[] { 1, 2, 5, 10, 15, 20, 30, 60, 120 })
+            if (highest / step <= 8)
+                return step;
+        return 240;
+    }
+
+    private async Task LoadIconsAsync()
+    {
+        try
+        {
+            m_Icons = (await Catalog.GetGroupsAsync())
+                .Where(g => g.IconDataUrl is not null)
+                .ToDictionary(g => g.Id, g => g.IconDataUrl!);
+        }
+        catch (Exception)
+        {
+            // Icons are decoration; the dashboard works without them.
+        }
+    }
 }

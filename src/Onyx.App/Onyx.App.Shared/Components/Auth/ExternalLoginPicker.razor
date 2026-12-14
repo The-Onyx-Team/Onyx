@@ -1,53 +1,78 @@
-﻿@inject IUserManager UserManager
+@using Onyx.Data.ApiSchema
+@inject IUserManager UserManager
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+@inject IEnumerable<IExternalLoginLauncher> Launchers
 
-<MudForm action="account/perform-external-login" method="post" 
-         Class="form-horizontal">
-    <AntiforgeryToken/>
-    <MudInput InputType="InputType.Hidden" Underline="false" name="ReturnUrl" value="@ReturnUrl"/>
-    <MudContainer Class="d-flex justify-center">
-        @foreach (var provider in m_ExternalLogins)
-        {
-            <MudIconButton Style="color: black"
-                           Icon="@GetIcon(provider.DisplayName)" 
-                           name="provider" value="@provider.Name" ButtonType="ButtonType.Submit"
-                           title="@($"log in using your {@provider.DisplayName} account")"/>
-        }
-    </MudContainer>
-</MudForm>
-
-<!--<form class="form-horizontal" action="account/perform-external-login" method="post">
-    <div>
-        <AntiforgeryToken/>
-        <input type="hidden" name="ReturnUrl" value="@ReturnUrl"/>
-        <p>
-            @foreach (var provider in m_ExternalLogins)
+@* Sign-in with Google, Microsoft or GitHub. The web app posts a form to the server, which redirects to the provider;
+   the native apps open the system browser and get the result back through onyx://external. New accounts are created
+   on /account/external after the user agreed to the privacy policy. Shows nothing when the server offers none. *@
+@if (m_Schemes.Count > 0)
+{
+    <div class="auth-divider">@Label</div>
+    @if (Launcher is null)
+    {
+        <form action="/account/perform-external-login" method="post" class="external-logins">
+            <input type="hidden" name="returnUrl" value="@ReturnUrl"/>
+            @foreach (var scheme in m_Schemes)
             {
-                <button type="submit" class="btn btn-primary" name="provider" value="@provider.Name"
-                        title="Log in using your @provider.DisplayName account">@provider.DisplayName</button>
+                <button type="submit" name="provider" value="@scheme.Name" class="external-login-button"
+                        title="@($"Continue with {scheme.DisplayName}")">
+                    <MudIcon Icon="@Icon(scheme.Name)" Size="Size.Small"/> @scheme.DisplayName
+                </button>
             }
-        </p>
-    </div>
-</form>-->
+        </form>
+    }
+    else
+    {
+        <div class="external-logins">
+            @foreach (var scheme in m_Schemes)
+            {
+                <button type="button" class="external-login-button" disabled="@m_Busy"
+                        title="@($"Continue with {scheme.DisplayName}")" @onclick="() => StartInAppAsync(scheme.Name)">
+                    <MudIcon Icon="@Icon(scheme.Name)" Size="Size.Small"/> @scheme.DisplayName
+                </button>
+            }
+        </div>
+    }
+}
 
 @code {
-    private AuthenticationScheme[] m_ExternalLogins = [];
+    [Parameter] public string? ReturnUrl { get; set; }
 
-    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+    /// <summary>Text above the buttons, e.g. "or sign in with".</summary>
+    [Parameter] public string Label { get; set; } = "or continue with";
 
-    protected override async Task OnInitializedAsync()
+    private IReadOnlyList<ExternalSchemeDto> m_Schemes = [];
+    private bool m_Busy;
+
+    private IExternalLoginLauncher? Launcher => Launchers.FirstOrDefault();
+
+    protected override async Task OnInitializedAsync() => m_Schemes = await UserManager.GetExternalSchemesAsync();
+
+    private async Task StartInAppAsync(string provider)
     {
-        m_ExternalLogins = (await UserManager.GetExternalAuthenticationSchemas()).ToArray();
-    }
-    
-    private string GetIcon(string iconName)
-    {
-        return iconName.ToLower() switch
+        m_Busy = true;
+        try
         {
-            "github" => "fa-brands fa-github",
-            "google openidconnect" => "fa-brands fa-google",
-            "Apple" => "fa-brands fa-apple",
-            "microsoft" => "fa-brands fa-microsoft",
-            _ => Icons.Material.Filled.Help
-        };
+            if (await Launcher!.SignInAsync(provider) is { } result)
+                NavigationManager.NavigateTo(result);
+        }
+        catch (Exception e)
+        {
+            Snackbar.Add($"The sign-in could not be started: {e.Message}", Severity.Error);
+        }
+        finally
+        {
+            m_Busy = false;
+        }
     }
+
+    private static string Icon(string name) => name.ToLowerInvariant() switch
+    {
+        "github" => Icons.Custom.Brands.GitHub,
+        "google" or "googleopenidconnect" => Icons.Custom.Brands.Google,
+        "microsoft" => Icons.Custom.Brands.Microsoft,
+        _ => Icons.Material.Outlined.Login
+    };
 }
