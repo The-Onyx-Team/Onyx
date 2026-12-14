@@ -388,7 +388,7 @@ public class CustomReportBuilderTest
         layout.Title.ShouldBe("Videos on the phone");
         layout.Subtitle.ShouldBe("1 Nov 2026 – 30 Nov 2026");
         layout.Stats[0].Value.ShouldBe("1 h 10 min"); // 50 + 20 minutes
-        layout.Stats[0].Note.ShouldBe("+180% vs. the 30 days before");
+        layout.Stats[0].Note.ShouldBe("+180 % vs. the 30 days before");
         layout.Charts.Keys.ShouldContain("websites");
         layout.Charts.Keys.ShouldContain("trend");
         layout.Blocks.OfType<SideBySideBlock>().Count().ShouldBe(1); // categories next to the trend
